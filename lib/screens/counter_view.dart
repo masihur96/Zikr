@@ -1,0 +1,477 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../models/zikr_models.dart';
+import '../state/zikr_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/sheets_and_dialogs.dart';
+import '../widgets/tap_circle_counter.dart';
+import '../widgets/tasbih_bead_lane.dart';
+import '../widgets/zikr_card.dart';
+
+/// Main Counter tab view: Zikr card, 3-card stat strip, Tasbih/Circle stage,
+/// quick actions, and round/combo controls.
+class CounterView extends StatefulWidget {
+  const CounterView({super.key, required this.controller});
+
+  final ZikrController controller;
+
+  @override
+  State<CounterView> createState() => _CounterViewState();
+}
+
+class _CounterViewState extends State<CounterView>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _bumpCtrl;
+  int _lastObservedCount = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _bumpCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 140),
+    );
+    _lastObservedCount = widget.controller.currentCount;
+    widget.controller.addListener(_onControllerChange);
+  }
+
+  void _onControllerChange() {
+    final next = widget.controller.currentCount;
+    if (next != _lastObservedCount) {
+      _lastObservedCount = next;
+      if (mounted) _bumpCtrl.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChange);
+    _bumpCtrl.dispose();
+    super.dispose();
+  }
+
+  double _circleProgress() {
+    final ctrl = widget.controller;
+    final target = ctrl.currentTarget;
+    final count = ctrl.currentCount;
+    if (target <= 0) return 0;
+    if (ctrl.isComboMode) {
+      return (count / target).clamp(0.0, 1.0);
+    }
+    if (count > 0 && count % target == 0) return 1.0;
+    return (count % target) / target;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    final ctrl = widget.controller;
+    final combo = ctrl.activeCombo;
+    final count = ctrl.currentCount;
+    final target = ctrl.currentTarget;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
+      child: Column(
+        children: [
+          ZikrCard(
+            controller: ctrl,
+            onOpenPicker: () => showZikrPickerSheet(context, ctrl),
+          ),
+          const SizedBox(height: 12),
+
+          // Summary Stat Strip
+          Row(
+            children: [
+              _StatBox(label: 'আজকে', value: ctrl.fmtInt(ctrl.todayTotal)),
+              const SizedBox(width: 10),
+              _StatBox(
+                label: 'এই সপ্তাহে',
+                value: ctrl.fmtInt(ctrl.thisWeekTotal),
+              ),
+              const SizedBox(width: 10),
+              _StatBox(label: 'মোট', value: ctrl.fmtInt(ctrl.allTimeTotal)),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Counter Stage: Tasbih Bead vs Tap Circle
+          if (ctrl.counterStyle == CounterStyle.tasbih)
+            _buildTasbihStage(context, colors, ctrl, combo, count, target)
+          else
+            _buildCircleStage(context, colors, ctrl, combo, count, target),
+
+          const SizedBox(height: 14),
+
+          // Bottom Round / Combo Action Row
+          _buildRoundRow(context, colors, ctrl, combo),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTasbihStage(
+    BuildContext context,
+    ZikrColors colors,
+    ZikrController ctrl,
+    ZikrCombo? combo,
+    int count,
+    int target,
+  ) {
+    final stepRem = math.max(0, target - count);
+    final isComboDone = combo != null && ctrl.isComboCompleted;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AnimatedBuilder(
+                  animation: _bumpCtrl,
+                  builder: (context, child) {
+                    final scale =
+                        1.0 + 0.07 * math.sin(_bumpCtrl.value * math.pi);
+                    return Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.centerLeft,
+                      child: child,
+                    );
+                  },
+                  child: Text(
+                    ctrl.fmtInt(count),
+                    style: TextStyle(
+                      fontSize: 64,
+                      fontWeight: FontWeight.w700,
+                      height: 1.0,
+                      color: colors.text,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (combo == null)
+                  _TargetPill(text: 'টার্গেট: ${ctrl.fmtInt(target)}')
+                else ...[
+                  _TargetPill(
+                    text: isComboDone
+                        ? 'সেট সম্পন্ন!'
+                        : 'ধাপ ${ctrl.fmtInt(ctrl.comboStepIndex + 1)} / ${ctrl.fmtInt(combo.steps.length)} · বাকি ${ctrl.fmtInt(stepRem)}',
+                  ),
+                  const SizedBox(height: 6),
+                  _TargetPill(
+                    text:
+                        'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}',
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _QuickPillButton(
+                      label: ctrl.fmtDigits('-1'),
+                      tooltip: 'এক কমান',
+                      onTap: () =>
+                          ctrl.applyDelta(-1, showFeedbackToast: true),
+                    ),
+                    _QuickPillButton(
+                      label: ctrl.fmtDigits('+10'),
+                      onTap: () =>
+                          ctrl.applyDelta(10, showFeedbackToast: true),
+                    ),
+                    _QuickPillButton(
+                      label: ctrl.fmtDigits('+33'),
+                      onTap: () =>
+                          ctrl.applyDelta(33, showFeedbackToast: true),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TasbihBeadLane(
+            count: count,
+            target: target,
+            slideDir: ctrl.tasbihSlideDir,
+            onCountIncrement: () => ctrl.applyDelta(1),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCircleStage(
+    BuildContext context,
+    ZikrColors colors,
+    ZikrController ctrl,
+    ZikrCombo? combo,
+    int count,
+    int target,
+  ) {
+    final targetLabel = combo != null
+        ? 'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}'
+        : 'টার্গেট: ${ctrl.fmtInt(target)}';
+    final subtitle = combo != null
+        ? (ctrl.isComboCompleted ? 'সেট সম্পন্ন!' : ctrl.currentZikr.titleBn)
+        : 'ট্যাপ করুন';
+
+    return Column(
+      children: [
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _QuickPillButton(
+              label: ctrl.fmtDigits('-1'),
+              tooltip: 'এক কমান',
+              onTap: () => ctrl.applyDelta(-1, showFeedbackToast: true),
+            ),
+            _QuickPillButton(
+              label: ctrl.fmtDigits('+10'),
+              onTap: () => ctrl.applyDelta(10, showFeedbackToast: true),
+            ),
+            _QuickPillButton(
+              label: ctrl.fmtDigits('+33'),
+              onTap: () => ctrl.applyDelta(33, showFeedbackToast: true),
+            ),
+            _QuickPillButton(
+              label: '+ সংখ্যা',
+              onTap: () => showBulkAddSheet(context, ctrl),
+            ),
+            Tooltip(
+              message: 'ভাইব্রেশন চালু বা বন্ধ',
+              child: InkWell(
+                onTap: ctrl.toggleVibration,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: ctrl.vibrationEnabled
+                        ? colors.accent
+                        : colors.surface,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    ctrl.vibrationEnabled
+                        ? Icons.vibration_rounded
+                        : Icons.phone_android_rounded,
+                    size: 18,
+                    color: ctrl.vibrationEnabled
+                        ? colors.accentText
+                        : colors.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        TapCircleCounter(
+          count: count,
+          formattedCount: ctrl.fmtInt(count),
+          progress: _circleProgress(),
+          subtitle: subtitle,
+          targetLabel: targetLabel,
+          targetPulseRevision: ctrl.targetPulseRevision,
+          onTap: () => ctrl.applyDelta(1),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRoundRow(
+    BuildContext context,
+    ZikrColors colors,
+    ZikrController ctrl,
+    ZikrCombo? combo,
+  ) {
+    final style = TextStyle(fontSize: 13, color: colors.textMuted);
+    final linkStyle = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: colors.textMuted,
+      decoration: TextDecoration.underline,
+      decorationColor: colors.textSubtle,
+    );
+
+    if (combo == null) {
+      return Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Text('রাউন্ড: ${ctrl.fmtInt(ctrl.currentCount)}', style: style),
+          Text('·', style: style),
+          InkWell(
+            onTap: ctrl.resetCurrentRound,
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Text('রাউন্ড জিরো', style: linkStyle),
+            ),
+          ),
+          Text('·', style: style),
+          InkWell(
+            onTap: () => showTargetSheet(context, ctrl),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Text('টার্গেট বদলান', style: linkStyle),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        Text(
+          'ধাপ: ${ctrl.fmtInt(ctrl.comboStepIndex + 1)}/${ctrl.fmtInt(combo.steps.length)}',
+          style: style,
+        ),
+        Text('·', style: style),
+        InkWell(
+          onTap: ctrl.resetComboProgress,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Text('আবার শুরু', style: linkStyle),
+          ),
+        ),
+        Text('·', style: style),
+        InkWell(
+          onTap: () {
+            if (combo.isBuiltin) {
+              showCombosListSheet(context, ctrl);
+            } else {
+              showCustomComboFormSheet(context, ctrl, existing: combo);
+            }
+          },
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Text(
+              combo.isBuiltin ? 'সেট তালিকা' : 'সেট এডিট',
+              style: linkStyle,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatBox extends StatelessWidget {
+  const _StatBox({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          children: [
+            Text(
+              label,
+              style: TextStyle(fontSize: 11.5, color: colors.textMuted),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: colors.text,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TargetPill extends StatelessWidget {
+  const _TargetPill({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: colors.textMuted,
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickPillButton extends StatelessWidget {
+  const _QuickPillButton({
+    required this.label,
+    required this.onTap,
+    this.tooltip,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    final button = Material(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: colors.text,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (tooltip != null) {
+      return Tooltip(message: tooltip!, child: button);
+    }
+    return button;
+  }
+}

@@ -1,0 +1,454 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../state/zikr_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/sheets_and_dialogs.dart';
+import 'auth_screen.dart';
+import 'counter_view.dart';
+import 'focus_screen.dart';
+import 'reports_view.dart';
+import 'settings_sheet.dart';
+
+/// Root responsive mobile-first shell (`max-width: 430`) with TopBar,
+/// Guest Banner, Bottom Navigation, Focus Mode overlay, Undo Toast, and Keyboard shortcuts.
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key, required this.controller});
+
+  final ZikrController controller;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  final FocusNode _keyboardFocusNode = FocusNode();
+  Timer? _toastTimer;
+  int _lastToastRev = 0;
+  int _lastCompletedComboRev = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastToastRev = widget.controller.toastRevision;
+    _lastCompletedComboRev = widget.controller.completedComboRevision;
+    widget.controller.addListener(_onControllerUpdated);
+  }
+
+  void _onControllerUpdated() {
+    final ctrl = widget.controller;
+
+    if (ctrl.toastRevision != _lastToastRev) {
+      _lastToastRev = ctrl.toastRevision;
+      _toastTimer?.cancel();
+      if (ctrl.toastMessage != null) {
+        _toastTimer = Timer(const Duration(seconds: 4), () {
+          if (mounted) ctrl.dismissToast();
+        });
+      }
+    }
+
+    if (ctrl.completedComboRevision != _lastCompletedComboRev) {
+      _lastCompletedComboRev = ctrl.completedComboRevision;
+      final title = ctrl.completedComboTitle;
+      if (title != null && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) showComboCompletedModal(context, ctrl, title);
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerUpdated);
+    _toastTimer?.cancel();
+    _keyboardFocusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    final ctrl = widget.controller;
+    if (!ctrl.hasStarted) return KeyEventResult.ignored;
+    final onCounterOrFocus = ctrl.focusModeOpen || ctrl.currentTabIndex == 0;
+    if (!onCounterOrFocus) return KeyEventResult.ignored;
+
+    if (event.logicalKey == LogicalKeyboardKey.space) {
+      ctrl.applyDelta(1);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.backspace) {
+      ctrl.applyDelta(-1, showFeedbackToast: true);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    final ctrl = widget.controller;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final wideViewport = screenW >= 450;
+
+    return Focus(
+      focusNode: _keyboardFocusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
+        backgroundColor: wideViewport ? colors.outerBg : colors.bg,
+        body: Center(
+          child: Container(
+            width: wideViewport ? 430 : double.infinity,
+            height: double.infinity,
+            decoration: BoxDecoration(
+              color: colors.bg,
+              boxShadow: wideViewport
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: colors.isDark ? 0.45 : 0.08,
+                        ),
+                        blurRadius: 28,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Stack(
+              children: [
+                // Main App Shell
+                SafeArea(
+                  child: Column(
+                    children: [
+                      _TopBar(controller: ctrl),
+                      if (ctrl.isGuest && ctrl.currentTabIndex == 0)
+                        _GuestBanner(controller: ctrl),
+                      Expanded(
+                        child: IndexedStack(
+                          index: ctrl.currentTabIndex,
+                          children: [
+                            CounterView(controller: ctrl),
+                            ReportsView(controller: ctrl),
+                          ],
+                        ),
+                      ),
+                      _BottomNavBar(controller: ctrl),
+                    ],
+                  ),
+                ),
+
+                // Focus Mode Fullscreen Overlay
+                if (ctrl.focusModeOpen)
+                  Positioned.fill(
+                    child: FocusScreen(controller: ctrl),
+                  ),
+
+                // Bottom Undo Toast Pill
+                if (ctrl.toastMessage != null)
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: ctrl.focusModeOpen ? 24 : 76,
+                    child: _UndoToastPill(
+                      message: ctrl.toastMessage!,
+                      hasUndo: ctrl.toastHasUndo,
+                      onUndo: ctrl.undoLastAction,
+                      onDismiss: ctrl.dismissToast,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.controller});
+  final ZikrController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 14, 6),
+      child: Row(
+        children: [
+          Text(
+            'Zikr',
+            style: TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.w700,
+              color: colors.text,
+            ),
+          ),
+          const Spacer(),
+          Tooltip(
+            message: 'থিম বদলান',
+            child: Material(
+              color: colors.surface,
+              shape: const CircleBorder(),
+              child: InkWell(
+                onTap: controller.toggleTheme,
+                customBorder: const CircleBorder(),
+                child: SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: Icon(
+                    controller.isDarkMode
+                        ? Icons.wb_sunny_outlined
+                        : Icons.dark_mode_outlined,
+                    size: 19,
+                    color: colors.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'প্রোফাইল ও সেটিংস',
+            child: Material(
+              color: colors.surface,
+              shape: const CircleBorder(),
+              child: InkWell(
+                onTap: () => showSettingsSheet(context, controller),
+                customBorder: const CircleBorder(),
+                child: SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: Icon(
+                    Icons.person_outline_rounded,
+                    size: 20,
+                    color: colors.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GuestBanner extends StatelessWidget {
+  const _GuestBanner({required this.controller});
+  final ZikrController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'হিসাব শুধু এই ডিভাইসে আছে। সবসময় সেভ রাখতে অ্যাকাউন্ট খুলুন।',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.35,
+                color: colors.textMuted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AuthScreen(
+                    controller: controller,
+                    isModal: true,
+                  ),
+                ),
+              );
+            },
+            style: TextButton.styleFrom(
+              backgroundColor: colors.accent,
+              foregroundColor: colors.accentText,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            child: const Text(
+              'অ্যাকাউন্ট খুলুন',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BottomNavBar extends StatelessWidget {
+  const _BottomNavBar({required this.controller});
+  final ZikrController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Container(
+      height: 64,
+      decoration: BoxDecoration(
+        color: colors.bg,
+        border: Border(top: BorderSide(color: colors.divider)),
+      ),
+      child: Row(
+        children: [
+          _NavTab(
+            icon: Icons.radio_button_unchecked_rounded,
+            label: 'কাউন্টার',
+            selected: controller.currentTabIndex == 0,
+            onTap: () => controller.setTabIndex(0),
+          ),
+          _NavTab(
+            icon: Icons.bar_chart_rounded,
+            label: 'হিসাব',
+            selected: controller.currentTabIndex == 1,
+            onTap: () => controller.setTabIndex(1),
+          ),
+          _NavTab(
+            icon: Icons.crop_free_rounded,
+            label: 'ফোকাস',
+            selected: false,
+            onTap: () => controller.setFocusMode(true),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NavTab extends StatelessWidget {
+  const _NavTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+              decoration: BoxDecoration(
+                color: selected ? colors.surfaceAlt : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Icon(
+                icon,
+                size: 21,
+                color: selected ? colors.text : colors.textSubtle,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? colors.text : colors.textSubtle,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UndoToastPill extends StatelessWidget {
+  const _UndoToastPill({
+    required this.message,
+    required this.hasUndo,
+    required this.onUndo,
+    required this.onDismiss,
+  });
+
+  final String message;
+  final bool hasUndo;
+  final VoidCallback onUndo;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Material(
+      color: colors.accent,
+      borderRadius: BorderRadius.circular(999),
+      elevation: 4,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: GestureDetector(
+                onTap: onDismiss,
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.accentText,
+                  ),
+                ),
+              ),
+            ),
+            if (hasUndo)
+              TextButton(
+                onPressed: onUndo,
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.accentText,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text(
+                  'ফিরিয়ে আনুন',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.underline,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

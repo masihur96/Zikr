@@ -1,0 +1,211 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../models/zikr_models.dart';
+import '../state/zikr_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/tap_circle_counter.dart';
+import '../widgets/tasbih_bead_lane.dart';
+
+/// Distraction-free full-screen Focus Mode matching kaziazim.com/zikr.
+class FocusScreen extends StatefulWidget {
+  const FocusScreen({super.key, required this.controller});
+
+  final ZikrController controller;
+
+  @override
+  State<FocusScreen> createState() => _FocusScreenState();
+}
+
+class _FocusScreenState extends State<FocusScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _bumpCtrl;
+  int _lastObservedCount = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _bumpCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 140),
+    );
+    _lastObservedCount = widget.controller.currentCount;
+    widget.controller.addListener(_onControllerChange);
+  }
+
+  void _onControllerChange() {
+    final next = widget.controller.currentCount;
+    if (next != _lastObservedCount) {
+      _lastObservedCount = next;
+      if (mounted) _bumpCtrl.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChange);
+    _bumpCtrl.dispose();
+    super.dispose();
+  }
+
+  double _circleProgress() {
+    final ctrl = widget.controller;
+    final target = ctrl.currentTarget;
+    final count = ctrl.currentCount;
+    if (target <= 0) return 0;
+    if (ctrl.isComboMode) return (count / target).clamp(0.0, 1.0);
+    if (count > 0 && count % target == 0) return 1.0;
+    return (count % target) / target;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    final ctrl = widget.controller;
+    final combo = ctrl.activeCombo;
+    final zikr = ctrl.currentZikr;
+    final count = ctrl.currentCount;
+    final target = ctrl.currentTarget;
+
+    final headerTitle = combo != null
+        ? '${zikr.titleBn} · ${ctrl.fmtInt(ctrl.comboStepIndex + 1)}/${ctrl.fmtInt(combo.steps.length)}'
+        : zikr.titleBn;
+
+    return Semantics(
+      container: true,
+      label: 'ফোকাস কাউন্টার',
+      child: Container(
+        color: colors.bg,
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Top bar: Back button + centered title
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                child: Row(
+                  children: [
+                    Tooltip(
+                      message: 'মূল স্ক্রিনে ফিরুন',
+                      child: Material(
+                        color: colors.surface,
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          onTap: () => ctrl.setFocusMode(false),
+                          customBorder: const CircleBorder(),
+                          child: SizedBox(
+                            width: 42,
+                            height: 42,
+                            child: Icon(
+                              Icons.arrow_back_rounded,
+                              size: 20,
+                              color: colors.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          headerTitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            height: 1.25,
+                            color: colors.text,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 42),
+                  ],
+                ),
+              ),
+
+              // Main Focus Area
+              Expanded(
+                child: ctrl.counterStyle == CounterStyle.circle
+                    ? GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => ctrl.applyDelta(1),
+                        child: Center(
+                          child: TapCircleCounter(
+                            isFocus: true,
+                            count: count,
+                            formattedCount: ctrl.fmtInt(count),
+                            progress: _circleProgress(),
+                            targetLabel: '/ ${ctrl.fmtInt(target)}',
+                            targetPulseRevision: ctrl.targetPulseRevision,
+                            onTap: () => ctrl.applyDelta(1),
+                          ),
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  AnimatedBuilder(
+                                    animation: _bumpCtrl,
+                                    builder: (context, child) {
+                                      final s = 1.0 +
+                                          0.06 *
+                                              math.sin(
+                                                _bumpCtrl.value * math.pi,
+                                              );
+                                      return Transform.scale(
+                                        scale: s,
+                                        alignment: Alignment.centerLeft,
+                                        child: child,
+                                      );
+                                    },
+                                    child: Text(
+                                      ctrl.fmtInt(count),
+                                      style: TextStyle(
+                                        fontSize: 84,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.0,
+                                        color: colors.text,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '/ ${ctrl.fmtInt(target)}',
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            TasbihBeadLane(
+                              isFocus: true,
+                              count: count,
+                              target: target,
+                              slideDir: ctrl.tasbihSlideDir,
+                              onCountIncrement: () => ctrl.applyDelta(1),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
