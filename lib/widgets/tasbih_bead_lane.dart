@@ -313,31 +313,33 @@ class _TasbihBeadLaneState extends State<TasbihBeadLane>
         child: SizedBox(
           width: laneW,
           height: laneH,
-          child: ShaderMask(
-            shaderCallback: (rect) => const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.transparent,
-                Colors.white,
-                Colors.white,
-                Colors.transparent,
-              ],
-              stops: [0.0, 0.15, 0.85, 1.0],
-            ).createShader(rect),
-            blendMode: BlendMode.dstIn,
-            child: CustomPaint(
-              painter: _TasbihBeadPainter(
-                colors: colors,
-                cfg: _cfg,
-                baseCount: widget.count,
-                target: widget.target,
-                isUp: _isUp,
-                phase: _phase,
-                dragProgress: _dragProgress,
-                dropStartDrag: _dropStartDrag,
-                pressSquash: _pressSquash,
-                animT: animT,
+          child: ClipRect(
+            child: ShaderMask(
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.transparent,
+                  Colors.white,
+                  Colors.white,
+                  Colors.transparent,
+                ],
+                stops: [0.0, 0.15, 0.85, 1.0],
+              ).createShader(rect),
+              blendMode: BlendMode.dstIn,
+              child: CustomPaint(
+                painter: _TasbihBeadPainter(
+                  colors: colors,
+                  cfg: _cfg,
+                  baseCount: widget.count,
+                  target: widget.target,
+                  isUp: _isUp,
+                  phase: _phase,
+                  dragProgress: _dragProgress,
+                  dropStartDrag: _dropStartDrag,
+                  pressSquash: _pressSquash,
+                  animT: animT,
+                ),
               ),
             ),
           ),
@@ -384,6 +386,9 @@ class _TasbihBeadPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+
     final centerX = size.width / 2;
     final activeTop =
         (size.height / 2 - (cfg.pitch + cfg.gap) / 2 + cfg.activeOffset)
@@ -490,6 +495,8 @@ class _TasbihBeadPainter extends CustomPainter {
         isMarker: isMarker,
       );
     }
+
+    canvas.restore();
   }
 
   void _paintCord(Canvas canvas, Size size, double centerX) {

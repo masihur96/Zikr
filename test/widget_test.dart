@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
@@ -2071,6 +2073,84 @@ void main() {
       expect(ctrl.todayTotal, 39);
       expect(bridge.pushedSnapshots.last.activeCount, 2);
       expect(bridge.pushedSnapshots.last.activeZikrKey, 'alhamdulillah');
+    });
+  });
+
+  group('TasbihBeadLane clipping', () {
+    testWidgets('clips beads cleanly inside lane bounds above and below',
+        (tester) async {
+      tester.view.physicalSize = const Size(448, 997);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final boundaryKey = GlobalKey();
+      const laneW = 138.0;
+      const laneH = 336.0;
+      const margin = 60.0;
+
+      for (final slideDir in TasbihSlideDir.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildZikrTheme(ZikrColors.light),
+            home: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: Center(
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: SizedBox(
+                    width: laneW,
+                    height: laneH + margin * 2,
+                    child: Center(
+                      child: TasbihBeadLane(
+                        count: 5,
+                        target: 33,
+                        slideDir: slideDir,
+                        width: laneW,
+                        height: laneH,
+                        onCountIncrement: () {},
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final boundary = boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+        final image = await tester.runAsync(() => boundary.toImage());
+        final data = await tester.runAsync(
+          () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+        );
+        addTearDown(image!.dispose);
+
+        final pixels = data!.buffer.asUint8List();
+        final width = image.width;
+        final height = image.height;
+        int alphaAt(int x, int y) => pixels[(y * width + x) * 4 + 3];
+
+        // No pixel should paint above y = margin or below y = margin + laneH.
+        final topLimit = margin.toInt();
+        final bottomStart = (margin + laneH).toInt();
+        for (var x = 0; x < width; x++) {
+          for (var y = 0; y < topLimit; y++) {
+            expect(
+              alphaAt(x, y),
+              0,
+              reason: 'Top overflow at ($x, $y) for $slideDir',
+            );
+          }
+          for (var y = bottomStart; y < height; y++) {
+            expect(
+              alphaAt(x, y),
+              0,
+              reason: 'Bottom overflow at ($x, $y) for $slideDir',
+            );
+          }
+        }
+      }
     });
   });
 }
