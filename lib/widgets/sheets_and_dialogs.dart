@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../data/default_zikrs.dart';
 import '../models/zikr_models.dart';
@@ -800,8 +799,9 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
     _arabicCtrl = TextEditingController(text: e?.arabic ?? '');
     _meaningCtrl = TextEditingController(text: e?.meaningBn ?? '');
     _virtueCtrl = TextEditingController(text: e?.virtueBn ?? '');
-    _targetCtrl =
-        TextEditingController(text: (e?.defaultTarget ?? 100).toString());
+    _targetCtrl = TextEditingController(
+      text: widget.controller.fmtInt(e?.defaultTarget ?? 100),
+    );
   }
 
   @override
@@ -820,7 +820,7 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
       setState(() => _errorText = 'জিকিরের নাম লিখুন');
       return;
     }
-    final target = (int.tryParse(_targetCtrl.text.trim()) ?? 100)
+    final target = (ZikrFormatters.parseInt(_targetCtrl.text) ?? 100)
         .clamp(1, 1000000);
 
     if (widget.existing == null) {
@@ -931,8 +931,14 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
             TextField(
               controller: _targetCtrl,
               keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(hintText: '১০০'),
+              inputFormatters: [
+                ZikrDigitInputFormatter(
+                  useBengaliDigits: widget.controller.useBengaliDigits,
+                ),
+              ],
+              decoration: InputDecoration(
+                hintText: widget.controller.fmtInt(100),
+              ),
             ),
             if (_errorText != null) ...[
               const SizedBox(height: 8),
@@ -1214,7 +1220,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
   void initState() {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.existing?.titleBn ?? '');
-    _addTargetCtrl = TextEditingController(text: '33');
+    _addTargetCtrl = TextEditingController(text: widget.controller.fmtInt(33));
     if (widget.existing != null) {
       _steps = List<ZikrComboStep>.from(widget.existing!.steps);
     } else {
@@ -1239,7 +1245,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
       return;
     }
     final target =
-        (int.tryParse(_addTargetCtrl.text.trim()) ?? 33).clamp(1, 1000000);
+        (ZikrFormatters.parseInt(_addTargetCtrl.text) ?? 33).clamp(1, 1000000);
     setState(() {
       _errorText = null;
       _steps = [
@@ -1396,11 +1402,15 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                             width: 68,
                             child: TextFormField(
                               key: ValueKey('t_${index}_${step.target}'),
-                              initialValue: step.target.toString(),
+                              initialValue:
+                                  widget.controller.fmtInt(step.target),
                               keyboardType: TextInputType.number,
                               textAlign: TextAlign.center,
                               inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
+                                ZikrDigitInputFormatter(
+                                  useBengaliDigits:
+                                      widget.controller.useBengaliDigits,
+                                ),
                               ],
                               decoration: const InputDecoration(
                                 contentPadding: EdgeInsets.symmetric(
@@ -1410,7 +1420,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                                 isDense: true,
                               ),
                               onChanged: (val) {
-                                final parsed = int.tryParse(val);
+                                final parsed = ZikrFormatters.parseInt(val);
                                 if (parsed != null && parsed >= 1) {
                                   _steps[index] = step.copyWith(
                                     target: parsed.clamp(1, 1000000),
@@ -1476,8 +1486,15 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                     child: TextField(
                       controller: _addTargetCtrl,
                       keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(hintText: 'টার্গেট (৩৩)'),
+                      inputFormatters: [
+                        ZikrDigitInputFormatter(
+                          useBengaliDigits: widget.controller.useBengaliDigits,
+                        ),
+                      ],
+                      decoration: InputDecoration(
+                        hintText:
+                            'টার্গেট (${widget.controller.fmtInt(33)})',
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -1565,7 +1582,7 @@ class _TargetSheetState extends State<_TargetSheet> {
   void initState() {
     super.initState();
     _ctrl = TextEditingController(
-      text: widget.controller.currentTarget.toString(),
+      text: widget.controller.fmtInt(widget.controller.currentTarget),
     );
   }
 
@@ -1645,13 +1662,19 @@ class _TargetSheetState extends State<_TargetSheet> {
           TextField(
             controller: _ctrl,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(hintText: 'যেমন: ৫০০'),
+            inputFormatters: [
+              ZikrDigitInputFormatter(
+                useBengaliDigits: widget.controller.useBengaliDigits,
+              ),
+            ],
+            decoration: InputDecoration(
+              hintText: widget.controller.fmtDigits('যেমন: 500'),
+            ),
           ),
           const SizedBox(height: 14),
           FilledButton(
             onPressed: () {
-              final parsed = int.tryParse(_ctrl.text.trim());
+              final parsed = ZikrFormatters.parseInt(_ctrl.text);
               if (parsed != null && parsed >= 1) {
                 _apply(parsed);
               }
@@ -1703,7 +1726,7 @@ class _BulkAddSheetState extends State<_BulkAddSheet> {
   }
 
   Future<void> _submit() async {
-    final parsed = int.tryParse(_ctrl.text.trim());
+    final parsed = ZikrFormatters.parseInt(_ctrl.text);
     if (parsed == null || parsed < 1) return;
     final capped = parsed.clamp(1, 100000);
     await widget.controller.applyDelta(capped, showFeedbackToast: true);
@@ -1736,8 +1759,14 @@ class _BulkAddSheetState extends State<_BulkAddSheet> {
             controller: _ctrl,
             autofocus: true,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(hintText: 'যেমন: ৫০ বা ১০০'),
+            inputFormatters: [
+              ZikrDigitInputFormatter(
+                useBengaliDigits: widget.controller.useBengaliDigits,
+              ),
+            ],
+            decoration: InputDecoration(
+              hintText: widget.controller.fmtDigits('যেমন: 50 বা 100'),
+            ),
             onSubmitted: (_) => _submit(),
           ),
           const SizedBox(height: 14),
@@ -1764,17 +1793,25 @@ class _BulkAddSheetState extends State<_BulkAddSheet> {
 
 Future<void> showPastDaySheet(
   BuildContext context,
-  ZikrController controller,
-) {
+  ZikrController controller, {
+  DateTime? initialDate,
+}) {
   return _showMonochromeSheet(
     context,
-    builder: (ctx) => _PastDaySheet(controller: controller),
+    builder: (ctx) => _PastDaySheet(
+      controller: controller,
+      initialDate: initialDate,
+    ),
   );
 }
 
 class _PastDaySheet extends StatefulWidget {
-  const _PastDaySheet({required this.controller});
+  const _PastDaySheet({
+    required this.controller,
+    this.initialDate,
+  });
   final ZikrController controller;
+  final DateTime? initialDate;
 
   @override
   State<_PastDaySheet> createState() => _PastDaySheetState();
@@ -1788,8 +1825,10 @@ class _PastDaySheetState extends State<_PastDaySheet> {
   @override
   void initState() {
     super.initState();
-    _selectedDate =
-        ZikrFormatters.dateOnly(widget.controller.now).subtract(const Duration(days: 1));
+    _selectedDate = widget.initialDate != null
+        ? ZikrFormatters.dateOnly(widget.initialDate!)
+        : ZikrFormatters.dateOnly(widget.controller.now)
+            .subtract(const Duration(days: 1));
     _selectedZikrKey = widget.controller.activeZikrKey;
   }
 
@@ -1813,7 +1852,7 @@ class _PastDaySheetState extends State<_PastDaySheet> {
   }
 
   Future<void> _submit() async {
-    final count = int.tryParse(_countCtrl.text.trim());
+    final count = ZikrFormatters.parseInt(_countCtrl.text);
     if (count == null || count < 1) return;
     final ok = await widget.controller.addPastDayEntry(
       date: _selectedDate,
@@ -1916,8 +1955,14 @@ class _PastDaySheetState extends State<_PastDaySheet> {
           TextField(
             controller: _countCtrl,
             keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(hintText: 'যেমন: ১০০'),
+            inputFormatters: [
+              ZikrDigitInputFormatter(
+                useBengaliDigits: widget.controller.useBengaliDigits,
+              ),
+            ],
+            decoration: InputDecoration(
+              hintText: widget.controller.fmtDigits('যেমন: 100'),
+            ),
             onSubmitted: (_) => _submit(),
           ),
           const SizedBox(height: 16),
@@ -1938,6 +1983,362 @@ class _PastDaySheetState extends State<_PastDaySheet> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Shows and allows editing/deleting every Zikr count logged for a specific [date].
+Future<void> showDayLogDetailSheet(
+  BuildContext context,
+  ZikrController controller,
+  DateTime date,
+) {
+  return _showMonochromeSheet(
+    context,
+    builder: (ctx) => _DayLogDetailSheet(
+      controller: controller,
+      date: ZikrFormatters.dateOnly(date),
+    ),
+  );
+}
+
+class _DayLogDetailSheet extends StatelessWidget {
+  const _DayLogDetailSheet({
+    required this.controller,
+    required this.date,
+  });
+
+  final ZikrController controller;
+  final DateTime date;
+
+  Future<void> _editEntry(
+    BuildContext context,
+    ZikrBreakdownEntry entry,
+  ) async {
+    final colors = context.zikrColors;
+    final updated = await showDialog<int>(
+      context: context,
+      barrierColor: colors.overlay,
+      builder: (ctx) => _EditDayEntryDialog(
+        controller: controller,
+        entry: entry,
+      ),
+    );
+    if (updated != null) {
+      await controller.setDayEntry(
+        date: date,
+        zikrKey: entry.zikr.key,
+        count: updated,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final colors = context.zikrColors;
+        final entries = controller.breakdownForDate(date);
+        final total = controller.dayTotal(date);
+        final dateLabel = controller.fmtDigits(
+          '${date.day}/${date.month}/${date.year}',
+        );
+        final weekday = ZikrFormatters.weekdayShortBn(date.weekday);
+
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.62,
+          maxChildSize: 0.9,
+          minChildSize: 0.42,
+          builder: (context, scrollController) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _SheetHeader(
+                    title: '$dateLabel · $weekday',
+                    trailing: entries.isNotEmpty
+                        ? TextButton(
+                            onPressed: () async {
+                              final ok = await showZikrConfirmDialog(
+                                context,
+                                title: 'এই দিনের সব হিসাব মুছবেন?',
+                                message:
+                                    '$dateLabel তারিখের মোট ${controller.fmtInt(total)} বারের হিসাব মুছে যাবে।',
+                                confirmLabel: 'হ্যাঁ, মুছুন',
+                              );
+                              if (ok) {
+                                await controller.deleteDayLogs(date);
+                                if (context.mounted) {
+                                  Navigator.of(context).pop();
+                                }
+                              }
+                            },
+                            style: TextButton.styleFrom(
+                              backgroundColor: colors.surface,
+                              foregroundColor: colors.text,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text(
+                              'সব মুছুন',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          )
+                        : null,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'মোট: ${controller.fmtInt(total)} বার',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: entries.isEmpty
+                        ? Center(
+                            child: Text(
+                              'এই তারিখে কোনো হিসাব নেই।',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            controller: scrollController,
+                            itemCount: entries.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (context, index) {
+                              final item = entries[index];
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.surface,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.zikr.titleBn,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: colors.text,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${controller.fmtInt(item.count)} বার',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: colors.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'এডিট',
+                                      onPressed: () => _editEntry(context, item),
+                                      icon: Icon(
+                                        Icons.edit_outlined,
+                                        size: 19,
+                                        color: colors.textMuted,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'মুছুন',
+                                      onPressed: () async {
+                                        final ok = await showZikrConfirmDialog(
+                                          context,
+                                          title: 'হিসাব মুছবেন?',
+                                          message:
+                                              '"${item.zikr.titleBn}" (${controller.fmtInt(item.count)} বার) এই তারিখ থেকে মুছে যাবে।',
+                                          confirmLabel: 'হ্যাঁ, মুছুন',
+                                        );
+                                        if (ok) {
+                                          await controller.deleteDayEntry(
+                                            date: date,
+                                            zikrKey: item.zikr.key,
+                                          );
+                                        }
+                                      },
+                                      icon: Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 19,
+                                        color: colors.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      showPastDaySheet(
+                        context,
+                        controller,
+                        initialDate: date,
+                      );
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.text,
+                      side: BorderSide(color: colors.borderStrong),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text(
+                      '+ এই দিনে জিকির যোগ করুন',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _EditDayEntryDialog extends StatefulWidget {
+  const _EditDayEntryDialog({
+    required this.controller,
+    required this.entry,
+  });
+
+  final ZikrController controller;
+  final ZikrBreakdownEntry entry;
+
+  @override
+  State<_EditDayEntryDialog> createState() => _EditDayEntryDialogState();
+}
+
+class _EditDayEntryDialogState extends State<_EditDayEntryDialog> {
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(
+      text: widget.controller.fmtInt(widget.entry.count),
+    );
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = ZikrFormatters.parseInt(_ctrl.text);
+    if (parsed != null) {
+      Navigator.of(context).pop(parsed);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return AlertDialog(
+      backgroundColor: colors.bg,
+      title: Text(
+        widget.entry.zikr.titleBn,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 16.5,
+          fontWeight: FontWeight.w700,
+          color: colors.text,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'সঠিক সংখ্যা লিখুন (মুছতে ${widget.controller.fmtInt(0)} দিন)',
+            style: TextStyle(fontSize: 13, color: colors.textMuted),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              ZikrDigitInputFormatter(
+                useBengaliDigits: widget.controller.useBengaliDigits,
+              ),
+            ],
+            decoration: InputDecoration(
+              hintText: widget.controller.fmtDigits('যেমন: 100'),
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            'বাতিল',
+            style: TextStyle(
+              color: colors.textMuted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: colors.accent,
+            foregroundColor: colors.accentText,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          onPressed: _submit,
+          child: const Text(
+            'সেভ করুন',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
     );
   }
 }

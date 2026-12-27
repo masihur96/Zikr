@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 /// Utilities for Bengali/Latin numeral conversion and Saturday-Friday date calculations.
 class ZikrFormatters {
   static const List<String> _bnDigits = [
@@ -26,6 +28,27 @@ class ZikrFormatters {
       }
     }
     return buffer.toString();
+  }
+
+  /// Converts Bengali digits (`০`–`৯`) in [input] to ASCII digits (`0`–`9`).
+  static String normalizeDigits(String input) {
+    final buffer = StringBuffer();
+    for (var i = 0; i < input.length; i++) {
+      final code = input.codeUnitAt(i);
+      if (code >= 0x09E6 && code <= 0x09EF) {
+        buffer.writeCharCode(48 + (code - 0x09E6));
+      } else {
+        buffer.writeCharCode(code);
+      }
+    }
+    return buffer.toString();
+  }
+
+  /// Parses an integer accepting both Bengali (`০`–`৯`) and English (`0`–`9`) digits.
+  static int? parseInt(String input) {
+    final cleaned = normalizeDigits(input.trim());
+    if (cleaned.isEmpty) return null;
+    return int.tryParse(cleaned);
   }
 
   /// Formats an integer with localized digits.
@@ -113,5 +136,31 @@ class ZikrFormatters {
       default:
         return '';
     }
+  }
+}
+
+/// Input formatter accepting both Bengali (`০`–`৯`) and English (`0`–`9`) digits.
+///
+/// When [useBengaliDigits] is true, ASCII digits typed on a numeric keypad are
+/// rendered immediately as Bengali digits while preserving selection offsets.
+class ZikrDigitInputFormatter extends TextInputFormatter {
+  ZikrDigitInputFormatter({required this.useBengaliDigits});
+
+  final bool useBengaliDigits;
+
+  static final TextInputFormatter _allowDigits =
+      FilteringTextInputFormatter.allow(RegExp(r'[0-9\u09E6-\u09EF]'));
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final filtered = _allowDigits.formatEditUpdate(oldValue, newValue);
+    if (!useBengaliDigits) return filtered;
+
+    final localized = ZikrFormatters.localizeDigits(filtered.text, true);
+    if (localized == filtered.text) return filtered;
+    return filtered.copyWith(text: localized);
   }
 }

@@ -31,6 +31,7 @@ class ReportsView extends StatelessWidget {
       range,
       includeAll: ctrl.reportShowAllZikrs,
     );
+    final loggedDates = ctrl.loggedDatesForRange(range);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
@@ -166,6 +167,13 @@ class ReportsView extends StatelessWidget {
             controller: ctrl,
             weekRangeLabel: weekRangeLabel,
             bars: weekBars,
+          ),
+          const SizedBox(height: 12),
+
+          // Daily History Card (Edit / Delete per day)
+          _DailyHistoryCard(
+            controller: ctrl,
+            dates: loggedDates,
           ),
           const SizedBox(height: 12),
 
@@ -334,47 +342,55 @@ class _WeeklyBarChartCard extends StatelessWidget {
                 return Expanded(
                   child: Tooltip(
                     message: '$dayMonth: $countStr',
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        if (v > 0)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(
-                              countStr,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: colors.textMuted,
+                    child: InkWell(
+                      onTap: () => showDayLogDetailSheet(
+                        context,
+                        controller,
+                        date,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (v > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                countStr,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textMuted,
+                                ),
+                              ),
+                            ),
+                          Container(
+                            width: 28,
+                            height: barHeight,
+                            decoration: BoxDecoration(
+                              color: barColor,
+                              borderRadius: const BorderRadius.only(
+                                topLeft: Radius.circular(5),
+                                topRight: Radius.circular(5),
+                                bottomLeft: Radius.circular(2),
+                                bottomRight: Radius.circular(2),
                               ),
                             ),
                           ),
-                        Container(
-                          width: 28,
-                          height: barHeight,
-                          decoration: BoxDecoration(
-                            color: barColor,
-                            borderRadius: const BorderRadius.only(
-                              topLeft: Radius.circular(5),
-                              topRight: Radius.circular(5),
-                              bottomLeft: Radius.circular(2),
-                              bottomRight: Radius.circular(2),
+                          const SizedBox(height: 6),
+                          Text(
+                            ZikrFormatters.weekdayShortBn(date.weekday),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight:
+                                  isToday ? FontWeight.w700 : FontWeight.w400,
+                              color: isToday ? colors.text : colors.textMuted,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          ZikrFormatters.weekdayShortBn(date.weekday),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight:
-                                isToday ? FontWeight.w700 : FontWeight.w400,
-                            color: isToday ? colors.text : colors.textMuted,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -536,6 +552,204 @@ class _BreakdownRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DailyHistoryCard extends StatefulWidget {
+  const _DailyHistoryCard({
+    required this.controller,
+    required this.dates,
+  });
+
+  final ZikrController controller;
+  final List<DateTime> dates;
+
+  @override
+  State<_DailyHistoryCard> createState() => _DailyHistoryCardState();
+}
+
+class _DailyHistoryCardState extends State<_DailyHistoryCard> {
+  bool _showAll = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    final ctrl = widget.controller;
+    final todayKey = ZikrFormatters.dateKey(ctrl.now);
+    final dates = widget.dates;
+    final canExpand = dates.length > 10;
+    final visibleDates =
+        (_showAll || !canExpand) ? dates : dates.take(10).toList();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'দৈনিক হিসাব',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.text,
+                  ),
+                ),
+              ),
+              if (canExpand)
+                InkWell(
+                  onTap: () => setState(() => _showAll = !_showAll),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      _showAll
+                          ? 'কম দেখান'
+                          : 'সব দেখান (${ctrl.fmtInt(dates.length)})',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (visibleDates.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Text(
+                'এই সময়ে কোনো দিনের হিসাব নেই।',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: colors.textMuted),
+              ),
+            )
+          else
+            for (var i = 0; i < visibleDates.length; i++) ...[
+              if (i > 0) Divider(height: 1, color: colors.divider),
+              _buildDayRow(context, colors, ctrl, visibleDates[i], todayKey),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDayRow(
+    BuildContext context,
+    ZikrColors colors,
+    ZikrController ctrl,
+    DateTime date,
+    String todayKey,
+  ) {
+    final isToday = ZikrFormatters.dateKey(date) == todayKey;
+    final dateText = ctrl.fmtDigits('${date.day}/${date.month}/${date.year}');
+    final weekday = ZikrFormatters.weekdayShortBn(date.weekday);
+    final total = ctrl.dayTotal(date);
+    final entryCount = ctrl.breakdownForDate(date).length;
+
+    return InkWell(
+      onTap: () => showDayLogDetailSheet(context, ctrl, date),
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '$dateText · $weekday',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.text,
+                          ),
+                        ),
+                      ),
+                      if (isToday) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceAlt,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'আজ',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${ctrl.fmtInt(entryCount)}টি জিকির · ${ctrl.fmtInt(total)} বার',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'এডিট',
+              onPressed: () => showDayLogDetailSheet(context, ctrl, date),
+              icon: Icon(
+                Icons.edit_outlined,
+                size: 18,
+                color: colors.textMuted,
+              ),
+            ),
+            IconButton(
+              tooltip: 'এই দিনের হিসাব মুছুন',
+              onPressed: () async {
+                final ok = await showZikrConfirmDialog(
+                  context,
+                  title: 'এই দিনের হিসাব মুছবেন?',
+                  message:
+                      '$dateText তারিখের মোট ${ctrl.fmtInt(total)} বারের হিসাব মুছে যাবে।',
+                  confirmLabel: 'হ্যাঁ, মুছুন',
+                );
+                if (ok) {
+                  await ctrl.deleteDayLogs(date);
+                }
+              },
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: colors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -527,6 +527,60 @@ class ZikrController extends ChangeNotifier {
     return result;
   }
 
+  /// Returns logged dates (with count > 0) within [range], newest first.
+  List<DateTime> loggedDatesForRange(ReportRange range) {
+    final dates = <DateTime>[];
+    switch (range) {
+      case ReportRange.today:
+        final today = ZikrFormatters.dateOnly(now);
+        if (dayTotal(today) > 0) dates.add(today);
+      case ReportRange.thisWeek:
+        for (final d in ZikrFormatters.weekDates(now).reversed) {
+          if (dayTotal(d) > 0) dates.add(d);
+        }
+      case ReportRange.lastWeek:
+        for (final d in ZikrFormatters.weekDates(
+          now.subtract(const Duration(days: 7)),
+        ).reversed) {
+          if (dayTotal(d) > 0) dates.add(d);
+        }
+      case ReportRange.allTime:
+        for (final entry in dailyLogs.entries) {
+          final total = entry.value.values.fold(0, (a, b) => a + b);
+          if (total <= 0) continue;
+          final parsed = ZikrFormatters.parseDateKey(entry.key);
+          if (parsed != null) dates.add(parsed);
+        }
+        dates.sort((a, b) => b.compareTo(a));
+    }
+    return dates;
+  }
+
+  /// Returns per-Zikr breakdown for a specific [date], sorted by count descending.
+  List<ZikrBreakdownEntry> breakdownForDate(DateTime date) {
+    final entries = dailyLogs[ZikrFormatters.dateKey(date)];
+    if (entries == null || entries.isEmpty) return const [];
+
+    final map = allZikrsMap;
+    final result = <ZikrBreakdownEntry>[];
+    for (final entry in entries.entries) {
+      if (entry.value <= 0) continue;
+      final zikr = map[entry.key] ??
+          ZikrItem(
+            key: entry.key,
+            titleBn: entry.key,
+            arabic: '',
+            meaningBn: '',
+            virtueBn: '',
+            defaultTarget: 100,
+            isBuiltin: false,
+          );
+      result.add(ZikrBreakdownEntry(zikr: zikr, count: entry.value));
+    }
+    result.sort((a, b) => b.count.compareTo(a.count));
+    return result;
+  }
+
   // ---------------------------------------------------------------------------
   // Toast & Undo helpers
   // ---------------------------------------------------------------------------
@@ -888,6 +942,69 @@ class ZikrController extends ChangeNotifier {
     _incrementDailyLog(chosen, zikrKey, count);
     showToast(msg, withUndo: true);
     await _store?.saveDailyLog(chosenKey, dailyLogs[chosenKey]);
+    return true;
+  }
+
+  /// Sets (edits) or removes (`count <= 0`) a specific Zikr count for [date].
+  Future<bool> setDayEntry({
+    required DateTime date,
+    required String zikrKey,
+    required int count,
+  }) async {
+    final today = ZikrFormatters.dateOnly(now);
+    final chosen = ZikrFormatters.dateOnly(date);
+    if (chosen.isAfter(today)) {
+      showToast('ভবিষ্যতের তারিখে হিসাব পরিবর্তন করা যাবে না');
+      return false;
+    }
+
+    final chosenKey = ZikrFormatters.dateKey(chosen);
+    final clamped = count <= 0 ? 0 : count.clamp(1, 1000000);
+    final existing = dailyLogs[chosenKey]?[zikrKey] ?? 0;
+    if (existing == clamped) return true;
+
+    final msg = clamped == 0
+        ? 'জিকিরের হিসাব মুছে ফেলা হয়েছে'
+        : 'হিসাব আপডেট হয়েছে';
+    _undoSnapshot = _captureSnapshot(msg);
+
+    if (clamped == 0) {
+      final dayMap = dailyLogs[chosenKey];
+      if (dayMap != null) {
+        dayMap.remove(zikrKey);
+        if (dayMap.isEmpty) dailyLogs.remove(chosenKey);
+      }
+    } else {
+      final dayMap = dailyLogs.putIfAbsent(chosenKey, () => {});
+      dayMap[zikrKey] = clamped;
+    }
+
+    showToast(msg, withUndo: true);
+    await _store?.saveDailyLog(chosenKey, dailyLogs[chosenKey]);
+    return true;
+  }
+
+  /// Deletes a single Zikr entry on [date].
+  Future<bool> deleteDayEntry({
+    required DateTime date,
+    required String zikrKey,
+  }) {
+    return setDayEntry(date: date, zikrKey: zikrKey, count: 0);
+  }
+
+  /// Deletes all logged Zikr counts for [date].
+  Future<bool> deleteDayLogs(DateTime date) async {
+    final chosen = ZikrFormatters.dateOnly(date);
+    final chosenKey = ZikrFormatters.dateKey(chosen);
+    final existing = dailyLogs[chosenKey];
+    if (existing == null || existing.isEmpty) return false;
+
+    final label = ZikrFormatters.formatDayMonth(chosen, useBengaliDigits);
+    final msg = '$label তারিখের হিসাব মুছে ফেলা হয়েছে';
+    _undoSnapshot = _captureSnapshot(msg);
+    dailyLogs.remove(chosenKey);
+    showToast(msg, withUndo: true);
+    await _store?.saveDailyLog(chosenKey, null);
     return true;
   }
 

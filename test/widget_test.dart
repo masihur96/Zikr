@@ -48,9 +48,40 @@ void main() {
     test('localizes Bengali and Latin digits', () {
       expect(ZikrFormatters.localizeDigits('0123456789', true), '০১২৩৪৫৬৭৮৯');
       expect(ZikrFormatters.localizeDigits('123', false), '123');
+      expect(ZikrFormatters.normalizeDigits('০১২৩৪৫৬৭৮৯'), '0123456789');
+      expect(ZikrFormatters.parseInt('২৫'), 25);
+      expect(ZikrFormatters.parseInt(' 42 '), 42);
+      expect(ZikrFormatters.parseInt('১2৩'), 123);
+      expect(ZikrFormatters.parseInt(''), isNull);
       expect(ZikrFormatters.formatAverage(20.6, true), '২০.৬');
       expect(ZikrFormatters.formatAverage(144.0, true), '১৪৪');
       expect(ZikrFormatters.formatAverage(7.14, false), '7.1');
+    });
+
+    test('ZikrDigitInputFormatter accepts Bengali and English digits', () {
+      final bnFormatter = ZikrDigitInputFormatter(useBengaliDigits: true);
+      final enFormatter = ZikrDigitInputFormatter(useBengaliDigits: false);
+
+      // Bengali mode keeps Bengali digits and converts ASCII digits to Bengali
+      final bnTyped = bnFormatter.formatEditUpdate(
+        TextEditingValue.empty,
+        const TextEditingValue(text: '৫০'),
+      );
+      expect(bnTyped.text, '৫০');
+
+      final asciiInBnMode = bnFormatter.formatEditUpdate(
+        TextEditingValue.empty,
+        const TextEditingValue(text: '12a3'),
+      );
+      expect(asciiInBnMode.text, '১২৩');
+
+      // Latin mode accepts both English and Bengali digits
+      final bnInLatinMode = enFormatter.formatEditUpdate(
+        TextEditingValue.empty,
+        const TextEditingValue(text: '৭৫'),
+      );
+      expect(bnInLatinMode.text, '৭৫');
+      expect(ZikrFormatters.parseInt(bnInLatinMode.text), 75);
     });
 
     test('calculates Saturday–Friday weeks accurately', () {
@@ -176,6 +207,38 @@ void main() {
       expect(ctrl.thisWeekTotal, 144);
       expect(ctrl.allTimeTotal, 194);
       expect(ctrl.bestDayTotal, 144);
+
+      // Edit past day entry and verify totals/streak recalculate
+      final edited = await ctrl.setDayEntry(
+        date: DateTime(2026, 12, 25),
+        zikrKey: 'alhamdulillah',
+        count: 80,
+      );
+      expect(edited, isTrue);
+      expect(ctrl.lastWeekTotal, 80);
+      expect(ctrl.allTimeTotal, 224);
+
+      // Delete single entry and restore via undo
+      await ctrl.deleteDayEntry(
+        date: DateTime(2026, 12, 25),
+        zikrKey: 'alhamdulillah',
+      );
+      expect(ctrl.lastWeekTotal, 0);
+      expect(ctrl.currentStreakDays, 1);
+
+      await ctrl.undoLastAction();
+      expect(ctrl.lastWeekTotal, 80);
+      expect(ctrl.currentStreakDays, 2);
+
+      // Delete entire day's logs and undo
+      final deletedDay = await ctrl.deleteDayLogs(DateTime(2026, 12, 25));
+      expect(deletedDay, isTrue);
+      expect(ctrl.dayTotal(DateTime(2026, 12, 25)), 0);
+      expect(ctrl.loggedDatesForRange(ReportRange.lastWeek), isEmpty);
+
+      await ctrl.undoLastAction();
+      expect(ctrl.dayTotal(DateTime(2026, 12, 25)), 80);
+      expect(ctrl.loggedDatesForRange(ReportRange.lastWeek).length, 1);
     });
 
     test('custom zikr, custom combo, reorder, hide/restore, and persistence work', () async {
@@ -365,17 +428,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(ctrl.currentCount, 1);
 
+      // Test Bengali & English numeral input in Bulk Add sheet while in Bengali mode
+      await tester.tap(find.text('+ সংখ্যা'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '২৫');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('যোগ করুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.currentCount, 26);
+
+      // Also verify English digits work in Bengali Numeral Mode
+      await tester.tap(find.text('+ সংখ্যা'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '10');
+      await tester.pumpAndSettle();
+      expect(find.text('১০'), findsOneWidget);
+      await tester.tap(find.text('যোগ করুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.currentCount, 36);
+
       // Quick +10 button updates count in Bengali numerals
       await tester.tap(find.text('+১০'));
       await tester.pumpAndSettle();
-      expect(ctrl.currentCount, 11);
+      expect(ctrl.currentCount, 46);
       expect(find.text('+১০ যোগ হয়েছে'), findsOneWidget);
 
       // Tap bead lane increments by +1
       await tester.tap(find.byType(TasbihBeadLane));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      expect(ctrl.currentCount, 12);
+      expect(ctrl.currentCount, 47);
 
       // Toggle Arabic via card chevron -> auto-hides on Space key
       await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded).last);
@@ -384,7 +466,7 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
-      expect(ctrl.currentCount, 13);
+      expect(ctrl.currentCount, 48);
       expect(ctrl.showArabic, isFalse);
 
       // Switch to Focus mode (Tasbih): tapping left area counts +1, toggle vibration back ON,
@@ -395,7 +477,7 @@ void main() {
       expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
       await tester.tap(find.text('/ ৩৩'));
       await tester.pumpAndSettle();
-      expect(ctrl.currentCount, 14);
+      expect(ctrl.currentCount, 49);
       await tester.tap(find.byType(VibrationToggleButton).last);
       await tester.pumpAndSettle();
       expect(ctrl.vibrationEnabled, isTrue);
@@ -409,12 +491,36 @@ void main() {
       );
       expect(popScope.canPop, isTrue);
 
-      // Switch to Reports tab
+      // Switch to Reports tab: edit today's log via Daily History sheet, then delete & undo
       await tester.tap(find.text('হিসাব'));
       await tester.pumpAndSettle();
       expect(find.text('হিসাব ও রিপোর্ট'), findsOneWidget);
       expect(find.text('সপ্তাহের হিসাব'), findsOneWidget);
+      expect(find.text('দৈনিক হিসাব'), findsOneWidget);
       expect(find.text('কোন জিকির কতবার'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.edit_outlined).first);
+      await tester.pumpAndSettle();
+      expect(find.text('সব মুছুন'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.edit_outlined).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '৫০');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('সেভ করুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.todayTotal, 50);
+
+      // Close detail sheet, then delete day log and undo
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.delete_outline_rounded).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('হ্যাঁ, মুছুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.todayTotal, 0);
+      await tester.tap(find.text('ফিরিয়ে আনুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.todayTotal, 50);
 
       // Expand all 29 zikrs in breakdown
       await tester.tap(find.text('সব দেখান'));
@@ -446,7 +552,7 @@ void main() {
       expect(find.byType(VibrationToggleButton), findsOneWidget);
       expect(ctrl.isDarkMode, isTrue);
       expect(ctrl.useBengaliDigits, isFalse);
-      expect(find.text('14'), findsWidgets);
+      expect(find.text('49'), findsWidgets);
     });
   });
 }
