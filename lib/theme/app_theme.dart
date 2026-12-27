@@ -85,6 +85,27 @@ class ZikrColors extends ThemeExtension<ZikrColors> {
     isDark: true,
   );
 
+  /// Pure Black OLED dark palette (`#000000` background for pixel-off power saving).
+  static const oled = ZikrColors(
+    outerBg: Color(0xFF000000),
+    bg: Color(0xFF000000),
+    surface: Color(0xFF0C0C0C),
+    surfaceAlt: Color(0xFF161616),
+    border: Color(0xFF242424),
+    borderStrong: Color(0xFFE8E8E8),
+    divider: Color.fromRGBO(255, 255, 255, 0.11),
+    text: Color(0xFFF0F0F0),
+    textMuted: Color(0xFFA2A2A2),
+    textSubtle: Color(0xFF767676),
+    accent: Color(0xFFE8E8E8),
+    accentText: Color(0xFF000000),
+    track: Color(0xFF1A1A1A),
+    barMid: Color(0xFF8C8C8C),
+    barLow: Color(0xFF333333),
+    overlay: Color.fromRGBO(0, 0, 0, 0.80),
+    isDark: true,
+  );
+
   @override
   ZikrColors copyWith({
     Color? outerBg,

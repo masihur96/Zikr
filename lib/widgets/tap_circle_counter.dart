@@ -14,6 +14,7 @@ class TapCircleCounter extends StatefulWidget {
     required this.targetLabel,
     required this.onTap,
     this.subtitle = 'ট্যাপ করুন',
+    this.semanticsLabel = 'ট্যাপ করে গুনুন',
     this.isFocus = false,
     this.targetPulseRevision = 0,
   });
@@ -24,6 +25,7 @@ class TapCircleCounter extends StatefulWidget {
   final String targetLabel;
   final VoidCallback onTap;
   final String subtitle;
+  final String semanticsLabel;
   final bool isFocus;
   final int targetPulseRevision;
 
@@ -88,7 +90,7 @@ class _TapCircleCounterState extends State<TapCircleCounter>
           scale: ringScale,
           child: Semantics(
             button: true,
-            label: 'ট্যাপ করে গুনুন',
+            label: widget.semanticsLabel,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onTap,

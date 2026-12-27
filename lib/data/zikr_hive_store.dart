@@ -7,10 +7,12 @@ class ZikrStoredState {
   const ZikrStoredState({
     required this.hasStarted,
     required this.themePreference,
+    required this.appLanguage,
     required this.numeralStyle,
     required this.counterStyle,
     required this.tasbihSlideDir,
     required this.vibrationEnabled,
+    required this.perTapHaptic,
     required this.keepScreenOn,
     required this.volumeButtonCounting,
     required this.volumeDownCounts,
@@ -34,10 +36,12 @@ class ZikrStoredState {
 
   final bool hasStarted;
   final ThemePreference themePreference;
+  final AppLanguage appLanguage;
   final NumeralStyle numeralStyle;
   final CounterStyle counterStyle;
   final TasbihSlideDir tasbihSlideDir;
   final bool vibrationEnabled;
+  final bool perTapHaptic;
   final bool keepScreenOn;
   final bool volumeButtonCounting;
   final bool volumeDownCounts;
@@ -78,10 +82,12 @@ class ZikrHiveStore {
   // Keys inside [settingsBox]
   static const String _kHasStarted = 'has_started';
   static const String _kTheme = 'theme';
+  static const String _kLanguage = 'app_language';
   static const String _kNumerals = 'numerals';
   static const String _kCounterStyle = 'counter_style';
   static const String _kTasbihDir = 'tasbih_dir';
   static const String _kVibration = 'vibration';
+  static const String _kPerTapHaptic = 'per_tap_haptic';
   static const String _kKeepScreenOn = 'keep_screen_on';
   static const String _kVolumeCounting = 'volume_counting';
   static const String _kVolumeDownCounts = 'volume_down_counts';
@@ -244,9 +250,10 @@ class ZikrHiveStore {
 
     return ZikrStoredState(
       hasStarted: (settingsBox.get(_kHasStarted) as bool?) ?? false,
-      themePreference: settingsBox.get(_kTheme) == 'dark'
-          ? ThemePreference.dark
-          : ThemePreference.light,
+      themePreference: _parseThemePreference(settingsBox.get(_kTheme)),
+      appLanguage: settingsBox.get(_kLanguage) == 'en'
+          ? AppLanguage.en
+          : AppLanguage.bn,
       numeralStyle: settingsBox.get(_kNumerals) == 'latin'
           ? NumeralStyle.latin
           : NumeralStyle.bengali,
@@ -257,6 +264,7 @@ class ZikrHiveStore {
           ? TasbihSlideDir.up
           : TasbihSlideDir.down,
       vibrationEnabled: (settingsBox.get(_kVibration) as bool?) ?? true,
+      perTapHaptic: (settingsBox.get(_kPerTapHaptic) as bool?) ?? false,
       keepScreenOn: (settingsBox.get(_kKeepScreenOn) as bool?) ?? false,
       volumeButtonCounting:
           (settingsBox.get(_kVolumeCounting) as bool?) ?? false,
@@ -285,10 +293,12 @@ class ZikrHiveStore {
   Future<void> saveSettings({
     required bool hasStarted,
     required ThemePreference themePreference,
+    required AppLanguage appLanguage,
     required NumeralStyle numeralStyle,
     required CounterStyle counterStyle,
     required TasbihSlideDir tasbihSlideDir,
     required bool vibrationEnabled,
+    required bool perTapHaptic,
     required bool keepScreenOn,
     required bool volumeButtonCounting,
     required bool volumeDownCounts,
@@ -306,12 +316,14 @@ class ZikrHiveStore {
   }) async {
     await settingsBox.putAll({
       _kHasStarted: hasStarted,
-      _kTheme: themePreference == ThemePreference.dark ? 'dark' : 'light',
+      _kTheme: _themePreferenceName(themePreference),
+      _kLanguage: appLanguage == AppLanguage.en ? 'en' : 'bn',
       _kNumerals: numeralStyle == NumeralStyle.latin ? 'latin' : 'bengali',
       _kCounterStyle:
           counterStyle == CounterStyle.circle ? 'circle' : 'tasbih',
       _kTasbihDir: tasbihSlideDir == TasbihSlideDir.up ? 'up' : 'down',
       _kVibration: vibrationEnabled,
+      _kPerTapHaptic: perTapHaptic,
       _kKeepScreenOn: keepScreenOn,
       _kVolumeCounting: volumeButtonCounting,
       _kVolumeDownCounts: volumeDownCounts,
@@ -439,5 +451,27 @@ class ZikrHiveStore {
   static List<String> _toStringList(dynamic raw) {
     if (raw is! List) return <String>[];
     return raw.map((e) => e.toString()).toList();
+  }
+
+  static ThemePreference _parseThemePreference(dynamic raw) {
+    switch (raw?.toString()) {
+      case 'dark':
+        return ThemePreference.dark;
+      case 'oled':
+        return ThemePreference.oled;
+      default:
+        return ThemePreference.light;
+    }
+  }
+
+  static String _themePreferenceName(ThemePreference pref) {
+    switch (pref) {
+      case ThemePreference.light:
+        return 'light';
+      case ThemePreference.dark:
+        return 'dark';
+      case ThemePreference.oled:
+        return 'oled';
+    }
   }
 }

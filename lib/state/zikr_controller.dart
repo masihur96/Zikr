@@ -9,7 +9,9 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/default_zikrs.dart';
 import '../data/zikr_hive_store.dart';
+import '../l10n/app_strings.dart';
 import '../models/zikr_models.dart';
+import '../services/home_widget_service.dart';
 import '../services/report_export_service.dart';
 import '../services/volume_button_service.dart';
 import '../services/zikr_alarm_service.dart';
@@ -32,6 +34,9 @@ class ActiveAlarmSnoozePrompt {
 
 /// Kinds of tactile vibration feedback triggered by [ZikrController].
 enum ZikrVibrationKind {
+  /// Subtle micro-haptic triggered on each forward tap when per-tap haptic is ON.
+  tapHaptic,
+
   /// Short confirmation tap when the user enables vibration.
   toggleFeedback,
 
@@ -52,6 +57,7 @@ class ZikrController extends ChangeNotifier {
     ZikrAlarmScheduler? alarmScheduler,
     VolumeButtonListener? volumeListener,
     ReportExporter? reportExporter,
+    HomeWidgetBridge? homeWidgetBridge,
   })  : _store = store,
         _clock = clock ?? DateTime.now,
         _enablePlatformPlugins = enablePlatformPlugins,
@@ -60,8 +66,11 @@ class ZikrController extends ChangeNotifier {
             (enablePlatformPlugins ? LocalZikrAlarmScheduler() : null),
         _volumeListener = volumeListener ??
             (enablePlatformPlugins ? PlatformVolumeButtonListener() : null),
-        _reportExporter = reportExporter ?? PlatformReportExporter() {
+        _reportExporter = reportExporter ?? PlatformReportExporter(),
+        _homeWidgetBridge = homeWidgetBridge ??
+            (enablePlatformPlugins ? PlatformHomeWidgetBridge() : null) {
     _initVolumeListener();
+    _initHomeWidgetListener();
   }
 
   ZikrHiveStore? _store;
@@ -71,16 +80,21 @@ class ZikrController extends ChangeNotifier {
   final ZikrAlarmScheduler? _alarmScheduler;
   final VolumeButtonListener? _volumeListener;
   final ReportExporter _reportExporter;
+  final HomeWidgetBridge? _homeWidgetBridge;
   StreamSubscription<ZikrAlarmResponseEvent>? _alarmSub;
   StreamSubscription<VolumeButtonDirection>? _volumeSub;
+  StreamSubscription<void>? _homeWidgetSub;
   bool? _hasVibratorCache;
+  bool? _hasAmplitudeCache;
 
   // Preferences
   ThemePreference themePreference = ThemePreference.light;
+  AppLanguage appLanguage = AppLanguage.bn;
   NumeralStyle numeralStyle = NumeralStyle.bengali;
   CounterStyle counterStyle = CounterStyle.tasbih;
   TasbihSlideDir tasbihSlideDir = TasbihSlideDir.down;
   bool vibrationEnabled = true;
+  bool perTapHaptic = false;
   bool keepScreenOn = false;
   bool volumeButtonCounting = false;
   bool volumeDownCounts = false;
@@ -130,8 +144,11 @@ class ZikrController extends ChangeNotifier {
   ActiveAlarmSnoozePrompt? activeSnoozePrompt;
 
   DateTime get now => _clock();
+  bool get isEnglish => appLanguage == AppLanguage.en;
+  AppStrings get tr => isEnglish ? AppStrings.en : AppStrings.bn;
   bool get useBengaliDigits => numeralStyle == NumeralStyle.bengali;
-  bool get isDarkMode => themePreference == ThemePreference.dark;
+  bool get isDarkMode => themePreference != ThemePreference.light;
+  bool get isOledMode => themePreference == ThemePreference.oled;
   bool get isGuest => currentUser == null;
   int get enabledAlarmCount => alarms.where((a) => a.enabled).length;
   bool get isVolumeCountingActive =>
@@ -145,13 +162,16 @@ class ZikrController extends ChangeNotifier {
   String? get completedComboTitle => _completedComboTitle;
   int get completedComboRevision => _completedComboRevision;
 
-  /// Initializes state from Hive local storage and notification scheduler.
+  /// Initializes state from Hive local storage, reconciles Home Widget taps,
+  /// and syncs alarms/volume hooks.
   Future<void> init() async {
     _store ??= await ZikrHiveStore.open();
     _loadFromStore();
+    await reconcilePendingWidgetIncrements();
     await _syncWakelock();
     await _initAlarms();
     await _syncVolumeButtonConfig();
+    await syncHomeWidget();
     notifyListeners();
   }
 
@@ -160,6 +180,142 @@ class ZikrController extends ChangeNotifier {
     if (listener == null) return;
     _volumeSub?.cancel();
     _volumeSub = listener.presses.listen(_handleVolumePress);
+  }
+
+  void _initHomeWidgetListener() {
+    final bridge = _homeWidgetBridge;
+    if (bridge == null) return;
+    _homeWidgetSub?.cancel();
+    _homeWidgetSub = bridge.widgetUpdates.listen((_) {
+      unawaited(reconcilePendingWidgetIncrements());
+    });
+  }
+
+  int get streakWithoutToday {
+    var cursor =
+        ZikrFormatters.dateOnly(now).subtract(const Duration(days: 1));
+    var streak = 0;
+    while (dayTotal(cursor) > 0) {
+      streak++;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    return streak;
+  }
+
+  HomeWidgetSnapshot buildHomeWidgetSnapshot() {
+    final combo = activeCombo;
+    final activeTitle =
+        combo != null ? tr.setPrefix(comboTitle(combo)) : zikrTitle(currentZikr);
+    return HomeWidgetSnapshot(
+      activeZikrKey: currentZikr.key,
+      activeComboKey: activeComboKey,
+      activeTitle: activeTitle,
+      activeCount: currentCount,
+      activeTarget: currentTarget,
+      todayTotal: todayTotal,
+      todayDateKey: ZikrFormatters.dateKey(now),
+      streakDays: currentStreakDays,
+      streakIfTodayZero: streakWithoutToday,
+      isDarkMode: isDarkMode,
+      isOledMode: isOledMode,
+      useBengaliDigits: useBengaliDigits,
+      isEnglish: isEnglish,
+    );
+  }
+
+  Future<void> syncHomeWidget() async {
+    final bridge = _homeWidgetBridge;
+    if (bridge == null) return;
+    await bridge.pushSnapshot(buildHomeWidgetSnapshot());
+  }
+
+  /// Pulls any queued `+1` counts tapped from Android/iOS Home Screen Widgets
+  /// while the app was closed or backgrounded and persists them to Hive.
+  Future<int> reconcilePendingWidgetIncrements() async {
+    final bridge = _homeWidgetBridge;
+    if (bridge == null) return 0;
+    final events = await bridge.consumePendingIncrements();
+    if (events.isEmpty) return 0;
+
+    final todayStr = ZikrFormatters.dateKey(now);
+    final touchedZikrs = <String>{};
+    final touchedDates = <String>{};
+    var totalAdded = 0;
+    var touchedCombo = false;
+
+    for (final ev in events) {
+      if (ev.delta <= 0) continue;
+      totalAdded += ev.delta;
+      final parsedDate =
+          ZikrFormatters.parseDateKey(ev.dateKey) ?? ZikrFormatters.dateOnly(now);
+      final targetDateKey = ZikrFormatters.dateKey(parsedDate);
+
+      final combo = ev.comboKey != null ? findCombo(ev.comboKey!) : null;
+      if (combo != null &&
+          activeComboKey == combo.key &&
+          combo.steps.isNotEmpty &&
+          targetDateKey == todayStr) {
+        _alignComboProgress(combo);
+        var remaining = ev.delta;
+        while (remaining > 0) {
+          final step = combo.steps[comboStepIndex];
+          final stepDone = comboStepProgress[comboStepIndex];
+          final isLast = comboStepIndex >= combo.steps.length - 1;
+          if (!isLast) {
+            final need = math.max(0, step.target - stepDone);
+            if (need == 0) {
+              comboStepIndex++;
+              continue;
+            }
+            final take = math.min(remaining, need);
+            comboStepProgress[comboStepIndex] = stepDone + take;
+            roundCounts[step.zikrKey] = (roundCounts[step.zikrKey] ?? 0) + take;
+            _incrementDailyLog(parsedDate, step.zikrKey, take);
+            touchedZikrs.add(step.zikrKey);
+            touchedDates.add(targetDateKey);
+            remaining -= take;
+            if (comboStepProgress[comboStepIndex] >= step.target) {
+              comboStepIndex++;
+            }
+          } else {
+            comboStepProgress[comboStepIndex] = stepDone + remaining;
+            roundCounts[step.zikrKey] =
+                (roundCounts[step.zikrKey] ?? 0) + remaining;
+            _incrementDailyLog(parsedDate, step.zikrKey, remaining);
+            touchedZikrs.add(step.zikrKey);
+            touchedDates.add(targetDateKey);
+            remaining = 0;
+          }
+        }
+        touchedCombo = true;
+      } else {
+        final targetKey =
+            allZikrsMap.containsKey(ev.zikrKey) ? ev.zikrKey : activeZikrKey;
+        roundCounts[targetKey] = (roundCounts[targetKey] ?? 0) + ev.delta;
+        _incrementDailyLog(parsedDate, targetKey, ev.delta);
+        touchedZikrs.add(targetKey);
+        touchedDates.add(targetDateKey);
+      }
+    }
+
+    if (totalAdded <= 0) return 0;
+
+    final store = _store;
+    if (store != null) {
+      await Future.wait([
+        for (final key in touchedZikrs)
+          store.saveRoundCount(key, roundCounts[key] ?? 0),
+        for (final dk in touchedDates) store.saveDailyLog(dk, dailyLogs[dk]),
+        if (touchedCombo)
+          store.saveComboProgress(
+            stepIndex: comboStepIndex,
+            stepProgress: comboStepProgress,
+          ),
+      ]);
+    }
+    notifyListeners();
+    await syncHomeWidget();
+    return totalAdded;
   }
 
   void _handleVolumePress(VolumeButtonDirection dir) {
@@ -202,7 +358,9 @@ class ZikrController extends ChangeNotifier {
   void dispose() {
     _alarmSub?.cancel();
     _volumeSub?.cancel();
+    _homeWidgetSub?.cancel();
     _volumeListener?.dispose();
+    _homeWidgetBridge?.dispose();
     super.dispose();
   }
 
@@ -216,10 +374,12 @@ class ZikrController extends ChangeNotifier {
     final state = store.loadState();
     hasStarted = state.hasStarted;
     themePreference = state.themePreference;
+    appLanguage = state.appLanguage;
     numeralStyle = state.numeralStyle;
     counterStyle = state.counterStyle;
     tasbihSlideDir = state.tasbihSlideDir;
     vibrationEnabled = state.vibrationEnabled;
+    perTapHaptic = state.perTapHaptic;
     keepScreenOn = state.keepScreenOn;
     volumeButtonCounting = state.volumeButtonCounting;
     volumeDownCounts = state.volumeDownCounts;
@@ -333,10 +493,12 @@ class ZikrController extends ChangeNotifier {
     await store.saveSettings(
       hasStarted: hasStarted,
       themePreference: themePreference,
+      appLanguage: appLanguage,
       numeralStyle: numeralStyle,
       counterStyle: counterStyle,
       tasbihSlideDir: tasbihSlideDir,
       vibrationEnabled: vibrationEnabled,
+      perTapHaptic: perTapHaptic,
       keepScreenOn: keepScreenOn,
       volumeButtonCounting: volumeButtonCounting,
       volumeDownCounts: volumeDownCounts,
@@ -376,6 +538,41 @@ class ZikrController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   bool isBuiltinKey(String key) => kBuiltinZikrs.any((z) => z.key == key);
+
+  String zikrTitle(ZikrItem item) {
+    if (isEnglish && item.isBuiltin) {
+      return kBuiltinZikrEn[item.key]?.title ?? item.titleBn;
+    }
+    return item.titleBn;
+  }
+
+  String zikrMeaning(ZikrItem item) {
+    if (isEnglish && item.isBuiltin) {
+      return kBuiltinZikrEn[item.key]?.meaning ?? item.meaningBn;
+    }
+    return item.meaningBn;
+  }
+
+  String zikrVirtue(ZikrItem item) {
+    if (isEnglish && item.isBuiltin) {
+      return kBuiltinZikrEn[item.key]?.virtue ?? item.virtueBn;
+    }
+    return item.virtueBn;
+  }
+
+  String comboTitle(ZikrCombo combo) {
+    if (isEnglish && combo.key == 'fatemi') {
+      return kFatemiComboTitleEn;
+    }
+    return combo.titleBn;
+  }
+
+  String alarmTitle(ZikrAlarm alarm) {
+    if (isEnglish && alarm.isPreset) {
+      return kPresetAlarmTitleEn[alarm.id] ?? alarm.titleBn;
+    }
+    return alarm.titleBn;
+  }
 
   Map<String, ZikrItem> get allZikrsMap {
     final map = <String, ZikrItem>{};
@@ -432,10 +629,14 @@ class ZikrController extends ChangeNotifier {
     }
     if (favoriteZikrKeys.contains(key)) {
       favoriteZikrKeys.remove(key);
-      showToast('Favourite থেকে সরানো হয়েছে');
+      showToast(
+        isEnglish ? 'Removed from Favourites' : 'Favourite থেকে সরানো হয়েছে',
+      );
     } else {
       favoriteZikrKeys.insert(0, key);
-      showToast('Favourite হিসেবে পিন করা হয়েছে');
+      showToast(
+        isEnglish ? 'Pinned as Favourite' : 'Favourite হিসেবে পিন করা হয়েছে',
+      );
     }
     await _saveSettings();
   }
@@ -917,6 +1118,7 @@ class ZikrController extends ChangeNotifier {
       );
       await _saveSettings();
     }
+    await syncHomeWidget();
     notifyListeners();
   }
 
@@ -933,6 +1135,12 @@ class ZikrController extends ChangeNotifier {
     }
   }
 
+  void _triggerTapHapticIfEnabled() {
+    if (vibrationEnabled && perTapHaptic) {
+      unawaited(_triggerVibration(ZikrVibrationKind.tapHaptic));
+    }
+  }
+
   Future<void> _triggerVibration(ZikrVibrationKind kind) async {
     final hook = _onVibrate;
     if (hook != null) {
@@ -945,6 +1153,18 @@ class ZikrController extends ChangeNotifier {
       final hasVibrator = _hasVibratorCache ??= await Vibration.hasVibrator();
       if (hasVibrator) {
         switch (kind) {
+          case ZikrVibrationKind.tapHaptic:
+            if (defaultTargetPlatform == TargetPlatform.iOS) {
+              await HapticFeedback.selectionClick();
+              return;
+            }
+            final hasAmp = _hasAmplitudeCache ??=
+                await Vibration.hasAmplitudeControl();
+            if (hasAmp) {
+              await Vibration.vibrate(duration: 16, amplitude: 55);
+            } else {
+              await Vibration.vibrate(duration: 12);
+            }
           case ZikrVibrationKind.toggleFeedback:
             await Vibration.vibrate(duration: 45);
           case ZikrVibrationKind.targetComplete:
@@ -959,6 +1179,7 @@ class ZikrController extends ChangeNotifier {
     }
 
     switch (kind) {
+      case ZikrVibrationKind.tapHaptic:
       case ZikrVibrationKind.toggleFeedback:
         await HapticFeedback.selectionClick();
       case ZikrVibrationKind.targetComplete:
@@ -1008,8 +1229,12 @@ class ZikrController extends ChangeNotifier {
     UndoSnapshot? snap;
     if (showFeedbackToast) {
       final msg = effectiveDelta > 0
-          ? '+${fmtInt(effectiveDelta)} যোগ হয়েছে'
-          : '${fmtInt(-effectiveDelta)} কমানো হয়েছে';
+          ? (isEnglish
+              ? '+${fmtInt(effectiveDelta)} added'
+              : '+${fmtInt(effectiveDelta)} যোগ হয়েছে')
+          : (isEnglish
+              ? '${fmtInt(-effectiveDelta)} removed'
+              : '${fmtInt(-effectiveDelta)} কমানো হয়েছে');
       snap = _captureSnapshot(msg);
     }
 
@@ -1021,10 +1246,13 @@ class ZikrController extends ChangeNotifier {
     showArabic = false;
 
     final target = currentTarget;
-    if (effectiveDelta > 0 &&
+    final hitTarget = effectiveDelta > 0 &&
         target > 0 &&
-        (newRound ~/ target) > (currentRound ~/ target)) {
+        (newRound ~/ target) > (currentRound ~/ target);
+    if (hitTarget) {
       _triggerTargetFeedback();
+    } else if (effectiveDelta > 0) {
+      _triggerTapHapticIfEnabled();
     }
 
     if (snap != null) {
@@ -1041,6 +1269,7 @@ class ZikrController extends ChangeNotifier {
         store.saveDailyLog(todayKey, dailyLogs[todayKey]),
       ]);
     }
+    await syncHomeWidget();
     return true;
   }
 
@@ -1063,7 +1292,11 @@ class ZikrController extends ChangeNotifier {
 
       final take = math.min(-delta, comboStepProgress[idx]);
       final snap = showFeedbackToast
-          ? _captureSnapshot('${fmtInt(take)} কমানো হয়েছে')
+          ? _captureSnapshot(
+              isEnglish
+                  ? '${fmtInt(take)} removed'
+                  : '${fmtInt(take)} কমানো হয়েছে',
+            )
           : null;
 
       comboStepIndex = idx;
@@ -1091,12 +1324,17 @@ class ZikrController extends ChangeNotifier {
           ),
         ]);
       }
+      await syncHomeWidget();
       return true;
     }
 
     // Forward counting with auto-advance and spillover across steps.
     final snap = showFeedbackToast
-        ? _captureSnapshot('+${fmtInt(delta)} যোগ হয়েছে')
+        ? _captureSnapshot(
+            isEnglish
+                ? '+${fmtInt(delta)} added'
+                : '+${fmtInt(delta)} যোগ হয়েছে',
+          )
         : null;
 
     final wasAlreadyCompleted = isComboCompleted;
@@ -1145,9 +1383,11 @@ class ZikrController extends ChangeNotifier {
     final justCompletedCombo = !wasAlreadyCompleted && isComboCompleted;
     if (hitTarget || justCompletedCombo) {
       _triggerTargetFeedback(isComboCompletion: justCompletedCombo);
+    } else {
+      _triggerTapHapticIfEnabled();
     }
     if (justCompletedCombo) {
-      _completedComboTitle = combo.titleBn;
+      _completedComboTitle = comboTitle(combo);
       _completedComboRevision++;
     }
 
@@ -1170,6 +1410,7 @@ class ZikrController extends ChangeNotifier {
         ),
       ]);
     }
+    await syncHomeWidget();
     return true;
   }
 
@@ -1181,27 +1422,31 @@ class ZikrController extends ChangeNotifier {
     }
     final current = roundCounts[activeZikrKey] ?? 0;
     if (current == 0) {
-      showToast('রাউন্ড আগে থেকেই ০ আছে');
+      showToast(isEnglish ? 'Round is already 0' : 'রাউন্ড আগে থেকেই ০ আছে');
       return;
     }
-    _undoSnapshot = _captureSnapshot('রাউন্ড জিরো করা হয়েছে');
+    final msg = isEnglish ? 'Round reset to 0' : 'রাউন্ড জিরো করা হয়েছে';
+    _undoSnapshot = _captureSnapshot(msg);
     roundCounts[activeZikrKey] = 0;
-    showToast('রাউন্ড জিরো করা হয়েছে', withUndo: true);
+    showToast(msg, withUndo: true);
     await _store?.saveRoundCount(activeZikrKey, 0);
+    await syncHomeWidget();
   }
 
   Future<void> resetComboProgress() async {
     final combo = activeCombo;
     if (combo == null) return;
-    _undoSnapshot = _captureSnapshot('সেট আবার শুরু করা হয়েছে');
+    final msg = isEnglish ? 'Zikr set restarted' : 'সেট আবার শুরু করা হয়েছে';
+    _undoSnapshot = _captureSnapshot(msg);
     comboStepIndex = 0;
     comboStepProgress = List<int>.filled(combo.steps.length, 0);
     showArabic = false;
-    showToast('সেট আবার শুরু করা হয়েছে', withUndo: true);
+    showToast(msg, withUndo: true);
     await _store?.saveComboProgress(
       stepIndex: comboStepIndex,
       stepProgress: comboStepProgress,
     );
+    await syncHomeWidget();
   }
 
   /// Adds an entry for a past date (from Reports -> `+ আগের দিন`).
@@ -1213,17 +1458,24 @@ class ZikrController extends ChangeNotifier {
     final today = ZikrFormatters.dateOnly(now);
     final chosen = ZikrFormatters.dateOnly(date);
     if (chosen.isAfter(today)) {
-      showToast('ভবিষ্যতের তারিখে হিসাব যোগ করা যাবে না');
+      showToast(
+        isEnglish
+            ? 'Cannot add logs to a future date'
+            : 'ভবিষ্যতের তারিখে হিসাব যোগ করা যাবে না',
+      );
       return false;
     }
     if (count <= 0) return false;
 
     final chosenKey = ZikrFormatters.dateKey(chosen);
-    final msg = '+${fmtInt(count)} যোগ হয়েছে';
+    final msg = isEnglish
+        ? '+${fmtInt(count)} added'
+        : '+${fmtInt(count)} যোগ হয়েছে';
     _undoSnapshot = _captureSnapshot(msg);
     _incrementDailyLog(chosen, zikrKey, count);
     showToast(msg, withUndo: true);
     await _store?.saveDailyLog(chosenKey, dailyLogs[chosenKey]);
+    await syncHomeWidget();
     return true;
   }
 
@@ -1236,7 +1488,11 @@ class ZikrController extends ChangeNotifier {
     final today = ZikrFormatters.dateOnly(now);
     final chosen = ZikrFormatters.dateOnly(date);
     if (chosen.isAfter(today)) {
-      showToast('ভবিষ্যতের তারিখে হিসাব পরিবর্তন করা যাবে না');
+      showToast(
+        isEnglish
+            ? 'Cannot edit logs for a future date'
+            : 'ভবিষ্যতের তারিখে হিসাব পরিবর্তন করা যাবে না',
+      );
       return false;
     }
 
@@ -1246,8 +1502,8 @@ class ZikrController extends ChangeNotifier {
     if (existing == clamped) return true;
 
     final msg = clamped == 0
-        ? 'জিকিরের হিসাব মুছে ফেলা হয়েছে'
-        : 'হিসাব আপডেট হয়েছে';
+        ? (isEnglish ? 'Entry removed' : 'জিকিরের হিসাব মুছে ফেলা হয়েছে')
+        : (isEnglish ? 'Count updated' : 'হিসাব আপডেট হয়েছে');
     _undoSnapshot = _captureSnapshot(msg);
 
     if (clamped == 0) {
@@ -1263,6 +1519,7 @@ class ZikrController extends ChangeNotifier {
 
     showToast(msg, withUndo: true);
     await _store?.saveDailyLog(chosenKey, dailyLogs[chosenKey]);
+    await syncHomeWidget();
     return true;
   }
 
@@ -1282,11 +1539,14 @@ class ZikrController extends ChangeNotifier {
     if (existing == null || existing.isEmpty) return false;
 
     final label = ZikrFormatters.formatDayMonth(chosen, useBengaliDigits);
-    final msg = '$label তারিখের হিসাব মুছে ফেলা হয়েছে';
+    final msg = isEnglish
+        ? 'Deleted logs for $label'
+        : '$label তারিখের হিসাব মুছে ফেলা হয়েছে';
     _undoSnapshot = _captureSnapshot(msg);
     dailyLogs.remove(chosenKey);
     showToast(msg, withUndo: true);
     await _store?.saveDailyLog(chosenKey, null);
+    await syncHomeWidget();
     return true;
   }
 
@@ -1303,6 +1563,7 @@ class ZikrController extends ChangeNotifier {
     showArabic = false;
     notifyListeners();
     await _saveSettings();
+    await syncHomeWidget();
   }
 
   Future<void> selectCombo(String comboKey) async {
@@ -1314,6 +1575,7 @@ class ZikrController extends ChangeNotifier {
     showArabic = false;
     notifyListeners();
     await _saveSettings();
+    await syncHomeWidget();
   }
 
   Future<void> selectComboStep(int index) async {
@@ -1323,6 +1585,7 @@ class ZikrController extends ChangeNotifier {
     showArabic = false;
     notifyListeners();
     await _saveSettings();
+    await syncHomeWidget();
   }
 
   void toggleShowArabic() {
@@ -1335,6 +1598,7 @@ class ZikrController extends ChangeNotifier {
     sessionTargetOverrides[zikrKey] = clamped;
     notifyListeners();
     await _store?.saveTargetOverride(zikrKey, clamped);
+    await syncHomeWidget();
   }
 
   void setTabIndex(int index) {
@@ -1379,18 +1643,25 @@ class ZikrController extends ChangeNotifier {
   String reportPeriodTitle(ReportRange range) {
     switch (range) {
       case ReportRange.today:
-        return 'আজকে (${ZikrFormatters.formatDayMonth(now, useBengaliDigits)})';
+        final dm = ZikrFormatters.formatDayMonth(now, useBengaliDigits);
+        return isEnglish ? 'Today ($dm)' : 'আজকে ($dm)';
       case ReportRange.thisWeek:
-        return 'এই সপ্তাহ (${ZikrFormatters.formatWeekRange(now, useBengaliDigits)})';
+        final wr = ZikrFormatters.formatWeekRange(now, useBengaliDigits);
+        return isEnglish ? 'This Week ($wr)' : 'এই সপ্তাহ ($wr)';
       case ReportRange.lastWeek:
-        return 'গত সপ্তাহ (${ZikrFormatters.formatWeekRange(now.subtract(const Duration(days: 7)), useBengaliDigits)})';
+        final wr = ZikrFormatters.formatWeekRange(
+          now.subtract(const Duration(days: 7)),
+          useBengaliDigits,
+        );
+        return isEnglish ? 'Last Week ($wr)' : 'গত সপ্তাহ ($wr)';
       case ReportRange.thisMonth:
         return ZikrFormatters.formatMonthYear(
           effectiveReportMonth,
           useBengaliDigits,
+          english: isEnglish,
         );
       case ReportRange.allTime:
-        return 'সব সময়';
+        return isEnglish ? 'All Time' : 'সব সময়';
     }
   }
 
@@ -1417,10 +1688,10 @@ class ZikrController extends ChangeNotifier {
     for (final date in chronologicalDates) {
       final dateStr = ZikrFormatters.dateKey(date);
       final weekday = ZikrFormatters.escapeCsvField(
-        ZikrFormatters.weekdayShortBn(date.weekday),
+        ZikrFormatters.weekdayShort(date.weekday, english: isEnglish),
       );
       for (final entry in breakdownForDate(date)) {
-        final title = ZikrFormatters.escapeCsvField(entry.zikr.titleBn);
+        final title = ZikrFormatters.escapeCsvField(zikrTitle(entry.zikr));
         buffer.writeln('$dateStr,$weekday,$title,${entry.count}');
       }
     }
@@ -1451,13 +1722,20 @@ class ZikrController extends ChangeNotifier {
       filename: filename,
       mimeType: 'text/csv',
       bytes: _encodeCsvBytesWithBom(csv),
-      subject: 'Zikr CSV রিপোর্ট — ${reportPeriodTitle(range)}',
-      text: 'Zikr হিসাব ও রিপোর্ট (${reportPeriodTitle(range)})',
+      subject: isEnglish
+          ? 'Zikr CSV Report — ${reportPeriodTitle(range)}'
+          : 'Zikr CSV রিপোর্ট — ${reportPeriodTitle(range)}',
+      text: isEnglish
+          ? 'Zikr Analytics & Reports (${reportPeriodTitle(range)})'
+          : 'Zikr হিসাব ও রিপোর্ট (${reportPeriodTitle(range)})',
     );
     if (!result.success) {
-      showToast(result.message ?? 'CSV শেয়ার করা যায়নি');
+      showToast(
+        result.message ??
+            (isEnglish ? 'Unable to share CSV' : 'CSV শেয়ার করা যায়নি'),
+      );
     } else if (!result.sharedViaSheet && result.savedPath != null) {
-      showToast('CSV ফাইল সেভ হয়েছে');
+      showToast(isEnglish ? 'CSV file saved' : 'CSV ফাইল সেভ হয়েছে');
     }
     return result;
   }
@@ -1471,9 +1749,16 @@ class ZikrController extends ChangeNotifier {
       bytes: _encodeCsvBytesWithBom(csv),
     );
     if (result.success) {
-      showToast('CSV সেভ হয়েছে: $filename');
+      showToast(
+        isEnglish
+            ? 'CSV saved: $filename'
+            : 'CSV সেভ হয়েছে: $filename',
+      );
     } else {
-      showToast(result.message ?? 'CSV সেভ করা যায়নি');
+      showToast(
+        result.message ??
+            (isEnglish ? 'Unable to save CSV' : 'CSV সেভ করা যায়নি'),
+      );
     }
     return result;
   }
@@ -1482,12 +1767,22 @@ class ZikrController extends ChangeNotifier {
     final period = reportPeriodTitle(range);
     final total = rangeTotal(range);
     final avg = rangeDailyAverage(range);
-    final breakdown = breakdownForRange(range, includeAll: false).take(3).toList();
-    final buffer = StringBuffer()
-      ..writeln('জিকির সামারি — $period')
-      ..writeln('মোট জিকির: ${fmtInt(total)} বার')
-      ..writeln('দৈনিক গড়: ${fmtAvg(avg)} বার')
-      ..writeln('টানা স্ট্রিক: ${fmtInt(currentStreakDays)} দিন');
+    final breakdown =
+        breakdownForRange(range, includeAll: false).take(3).toList();
+    final buffer = StringBuffer();
+    if (isEnglish) {
+      buffer
+        ..writeln('Zikr Summary — $period')
+        ..writeln('Total Zikr: ${fmtInt(total)}')
+        ..writeln('Daily Avg: ${fmtAvg(avg)}')
+        ..writeln('Streak: ${fmtInt(currentStreakDays)} days');
+    } else {
+      buffer
+        ..writeln('জিকির সামারি — $period')
+        ..writeln('মোট জিকির: ${fmtInt(total)} বার')
+        ..writeln('দৈনিক গড়: ${fmtAvg(avg)} বার')
+        ..writeln('টানা স্ট্রিক: ${fmtInt(currentStreakDays)} দিন');
+    }
 
     if (range == ReportRange.thisMonth) {
       final activeDays = monthActiveDaysCount(effectiveReportMonth);
@@ -1497,21 +1792,34 @@ class ZikrController extends ChangeNotifier {
       );
       final best = monthBestDay(effectiveReportMonth);
       buffer.writeln(
-        'মাসে সক্রিয় দিন: ${fmtInt(activeDays)}/${fmtInt(daysCount)} দিন',
+        isEnglish
+            ? 'Active days in month: ${fmtInt(activeDays)}/${fmtInt(daysCount)}'
+            : 'মাসে সক্রিয় দিন: ${fmtInt(activeDays)}/${fmtInt(daysCount)} দিন',
       );
       if (best.count > 0) {
-        buffer.writeln('মাসের সেরা দিন: ${fmtInt(best.count)} বার');
+        buffer.writeln(
+          isEnglish
+              ? 'Best day in month: ${fmtInt(best.count)}'
+              : 'মাসের সেরা দিন: ${fmtInt(best.count)} বার',
+        );
       }
     } else {
-      buffer.writeln('সেরা দিন: ${fmtInt(bestDayTotal)} বার');
+      buffer.writeln(
+        isEnglish
+            ? 'Best day: ${fmtInt(bestDayTotal)}'
+            : 'সেরা দিন: ${fmtInt(bestDayTotal)} বার',
+      );
     }
 
     if (breakdown.isNotEmpty) {
       buffer.writeln('');
-      buffer.writeln('শীর্ষ জিকির:');
+      buffer.writeln(isEnglish ? 'Top Zikrs:' : 'শীর্ষ জিকির:');
       for (var i = 0; i < breakdown.length; i++) {
+        final name = zikrTitle(breakdown[i].zikr);
         buffer.writeln(
-          '${fmtInt(i + 1)}. ${breakdown[i].zikr.titleBn} — ${fmtInt(breakdown[i].count)} বার',
+          isEnglish
+              ? '${fmtInt(i + 1)}. $name — ${fmtInt(breakdown[i].count)}'
+              : '${fmtInt(i + 1)}. $name — ${fmtInt(breakdown[i].count)} বার',
         );
       }
     }
@@ -1530,13 +1838,19 @@ class ZikrController extends ChangeNotifier {
       filename: filename,
       mimeType: 'image/png',
       bytes: pngBytes,
-      subject: 'জিকির সামারি — $period',
+      subject:
+          isEnglish ? 'Zikr Summary — $period' : 'জিকির সামারি — $period',
       text: buildSummaryShareText(range),
     );
     if (!result.success) {
-      showToast(result.message ?? 'কার্ড শেয়ার করা যায়নি');
+      showToast(
+        result.message ??
+            (isEnglish ? 'Unable to share card' : 'কার্ড শেয়ার করা যায়নি'),
+      );
     } else if (!result.sharedViaSheet && result.savedPath != null) {
-      showToast('সামারি কার্ড সেভ হয়েছে');
+      showToast(
+        isEnglish ? 'Summary card saved' : 'সামারি কার্ড সেভ হয়েছে',
+      );
     }
     return result;
   }
@@ -1554,9 +1868,18 @@ class ZikrController extends ChangeNotifier {
       bytes: pngBytes,
     );
     if (result.success) {
-      showToast('সামারি কার্ড সেভ হয়েছে: $filename');
+      showToast(
+        isEnglish
+            ? 'Summary card saved: $filename'
+            : 'সামারি কার্ড সেভ হয়েছে: $filename',
+      );
     } else {
-      showToast(result.message ?? 'সামারি কার্ড সেভ করা যায়নি');
+      showToast(
+        result.message ??
+            (isEnglish
+                ? 'Unable to save summary card'
+                : 'সামারি কার্ড সেভ করা যায়নি'),
+      );
     }
     return result;
   }
@@ -1565,11 +1888,15 @@ class ZikrController extends ChangeNotifier {
     final text = buildSummaryShareText(range);
     final shared = await _reportExporter.shareText(
       text: text,
-      subject: 'জিকির সামারি — ${reportPeriodTitle(range)}',
+      subject: isEnglish
+          ? 'Zikr Summary — ${reportPeriodTitle(range)}'
+          : 'জিকির সামারি — ${reportPeriodTitle(range)}',
     );
     if (!shared) {
       await Clipboard.setData(ClipboardData(text: text));
-      showToast('সামারি টেক্সট কপি করা হয়েছে');
+      showToast(
+        isEnglish ? 'Summary text copied' : 'সামারি টেক্সট কপি করা হয়েছে',
+      );
     }
     return true;
   }
@@ -1579,11 +1906,17 @@ class ZikrController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   Future<void> toggleTheme() async {
-    themePreference = themePreference == ThemePreference.light
-        ? ThemePreference.dark
-        : ThemePreference.light;
+    switch (themePreference) {
+      case ThemePreference.light:
+        themePreference = ThemePreference.dark;
+      case ThemePreference.dark:
+        themePreference = ThemePreference.oled;
+      case ThemePreference.oled:
+        themePreference = ThemePreference.light;
+    }
     notifyListeners();
     await _saveSettings();
+    await syncHomeWidget();
   }
 
   Future<void> setTheme(ThemePreference pref) async {
@@ -1591,6 +1924,18 @@ class ZikrController extends ChangeNotifier {
     themePreference = pref;
     notifyListeners();
     await _saveSettings();
+    await syncHomeWidget();
+  }
+
+  Future<void> setLanguage(AppLanguage lang) async {
+    if (appLanguage == lang) return;
+    appLanguage = lang;
+    numeralStyle =
+        lang == AppLanguage.en ? NumeralStyle.latin : NumeralStyle.bengali;
+    notifyListeners();
+    await _saveSettings();
+    await _syncAlarmsToPlatform();
+    await syncHomeWidget();
   }
 
   Future<void> setNumeralStyle(NumeralStyle style) async {
@@ -1599,6 +1944,7 @@ class ZikrController extends ChangeNotifier {
     notifyListeners();
     await _saveSettings();
     await _syncAlarmsToPlatform();
+    await syncHomeWidget();
   }
 
   Future<void> setCounterStyle(CounterStyle style) async {
@@ -1629,6 +1975,23 @@ class ZikrController extends ChangeNotifier {
     await setVibrationEnabled(!vibrationEnabled);
   }
 
+  Future<void> setPerTapHaptic(bool enabled) async {
+    if (perTapHaptic == enabled && (!enabled || vibrationEnabled)) return;
+    perTapHaptic = enabled;
+    if (enabled && !vibrationEnabled) {
+      vibrationEnabled = true;
+    }
+    notifyListeners();
+    if (enabled) {
+      unawaited(_triggerVibration(ZikrVibrationKind.tapHaptic));
+    }
+    await _saveSettings();
+  }
+
+  Future<void> togglePerTapHaptic() async {
+    await setPerTapHaptic(!perTapHaptic);
+  }
+
   Future<void> setKeepScreenOn(bool enabled) async {
     if (keepScreenOn == enabled) return;
     keepScreenOn = enabled;
@@ -1645,8 +2008,12 @@ class ZikrController extends ChangeNotifier {
     await _saveSettings();
     showToast(
       enabled
-          ? 'ভলিউম বাটনে গণনা চালু হয়েছে'
-          : 'ভলিউম বাটনে গণনা বন্ধ হয়েছে',
+          ? (isEnglish
+              ? 'Volume button counting enabled'
+              : 'ভলিউম বাটনে গণনা চালু হয়েছে')
+          : (isEnglish
+              ? 'Volume button counting disabled'
+              : 'ভলিউম বাটনে গণনা বন্ধ হয়েছে'),
     );
   }
 
@@ -1685,8 +2052,11 @@ class ZikrController extends ChangeNotifier {
     );
     customZikrs.add(item);
     zikrOrder.insert(0, key);
-    showToast('নতুন কাস্টম জিকির যুক্ত হয়েছে');
+    showToast(
+      isEnglish ? 'Custom Zikr added' : 'নতুন কাস্টম জিকির যুক্ত হয়েছে',
+    );
     await _saveSettings();
+    await syncHomeWidget();
   }
 
   Future<void> updateCustomZikr({
@@ -1706,9 +2076,12 @@ class ZikrController extends ChangeNotifier {
       virtueBn: virtueBn.trim(),
       defaultTarget: defaultTarget.clamp(1, 1000000),
     );
-    showToast('কাস্টম জিকির আপডেট হয়েছে');
+    showToast(
+      isEnglish ? 'Custom Zikr updated' : 'কাস্টম জিকির আপডেট হয়েছে',
+    );
     await _saveSettings();
     await _syncAlarmsToPlatform();
+    await syncHomeWidget();
   }
 
   /// Returns custom combos impacted if custom Zikr [zikrKey] is deleted,
@@ -1780,7 +2153,11 @@ class ZikrController extends ChangeNotifier {
   Future<void> hideBuiltinZikr(String key) async {
     if (!isBuiltinKey(key)) return;
     if (activeZikrs.length <= 1) {
-      showToast('কমপক্ষে ১টি জিকির তালিকায় রাখতে হবে');
+      showToast(
+        isEnglish
+            ? 'At least 1 Zikr must remain visible'
+            : 'কমপক্ষে ১টি জিকির তালিকায় রাখতে হবে',
+      );
       return;
     }
     hiddenBuiltinKeys.add(key);
@@ -1815,7 +2192,7 @@ class ZikrController extends ChangeNotifier {
       steps: steps,
     );
     customCombos.add(combo);
-    showToast('নতুন জিকির সেট তৈরি হয়েছে');
+    showToast(isEnglish ? 'Zikr set created' : 'নতুন জিকির সেট তৈরি হয়েছে');
     await _saveSettings();
   }
 
@@ -1833,9 +2210,10 @@ class ZikrController extends ChangeNotifier {
     if (activeComboKey == key) {
       _alignComboProgress(customCombos[idx]);
     }
-    showToast('জিকির সেট আপডেট হয়েছে');
+    showToast(isEnglish ? 'Zikr set updated' : 'জিকির সেট আপডেট হয়েছে');
     await _saveSettings();
     await _syncAlarmsToPlatform();
+    await syncHomeWidget();
   }
 
   Future<void> deleteCustomCombo(String key) async {
@@ -1849,6 +2227,7 @@ class ZikrController extends ChangeNotifier {
     notifyListeners();
     await _saveSettings();
     await _syncAlarmsToPlatform();
+    await syncHomeWidget();
   }
 
   // ---------------------------------------------------------------------------
@@ -1858,9 +2237,9 @@ class ZikrController extends ChangeNotifier {
   String alarmTargetTitle(ZikrAlarm alarm) {
     if (alarm.targetType == 'combo') {
       final combo = findCombo(alarm.targetKey);
-      if (combo != null) return 'সেট: ${combo.titleBn}';
+      if (combo != null) return tr.setPrefix(comboTitle(combo));
     }
-    return getZikrByKey(alarm.targetKey).titleBn;
+    return zikrTitle(getZikrByKey(alarm.targetKey));
   }
 
   Future<void> _syncAlarmsToPlatform() async {
@@ -1870,6 +2249,8 @@ class ZikrController extends ChangeNotifier {
       alarms: alarms,
       targetTitleResolver: alarmTargetTitle,
       useBengaliDigits: useBengaliDigits,
+      isEnglish: isEnglish,
+      alarmTitleResolver: alarmTitle,
     );
   }
 
@@ -1907,7 +2288,11 @@ class ZikrController extends ChangeNotifier {
     if (enabled && _alarmScheduler != null) {
       final granted = await _alarmScheduler.requestPermissions();
       if (!granted) {
-        showToast('অ্যালার্ম চালু করতে নোটিফিকেশন অনুমতি দিন');
+        showToast(
+          isEnglish
+              ? 'Allow notifications to enable Zikr alarm'
+              : 'অ্যালার্ম চালু করতে নোটিফিকেশন অনুমতি দিন',
+        );
         return false;
       }
     }
@@ -1916,7 +2301,11 @@ class ZikrController extends ChangeNotifier {
     notifyListeners();
     await _saveSettings();
     await _syncAlarmsToPlatform();
-    showToast(enabled ? 'জিকির অ্যালার্ম চালু হয়েছে' : 'জিকির অ্যালার্ম বন্ধ হয়েছে');
+    showToast(
+      enabled
+          ? (isEnglish ? 'Zikr alarm enabled' : 'জিকির অ্যালার্ম চালু হয়েছে')
+          : (isEnglish ? 'Zikr alarm disabled' : 'জিকির অ্যালার্ম বন্ধ হয়েছে'),
+    );
     return true;
   }
 
@@ -1926,12 +2315,20 @@ class ZikrController extends ChangeNotifier {
       final granted = await _alarmScheduler.requestPermissions();
       if (!granted) {
         item = item.copyWith(enabled: false);
-        showToast('অনুমতি না থাকায় অ্যালার্ম বন্ধ অবস্থায় সেভ হয়েছে');
+        showToast(
+          isEnglish
+              ? 'Saved disabled because permission was not granted'
+              : 'অনুমতি না থাকায় অ্যালার্ম বন্ধ অবস্থায় সেভ হয়েছে',
+        );
       } else {
-        showToast('নতুন জিকির অ্যালার্ম সেভ হয়েছে');
+        showToast(
+          isEnglish ? 'Zikr alarm saved' : 'নতুন জিকির অ্যালার্ম সেভ হয়েছে',
+        );
       }
     } else {
-      showToast('নতুন জিকির অ্যালার্ম সেভ হয়েছে');
+      showToast(
+        isEnglish ? 'Zikr alarm saved' : 'নতুন জিকির অ্যালার্ম সেভ হয়েছে',
+      );
     }
     alarms = [...alarms, item];
     _ensureIntegrity();
@@ -1950,12 +2347,20 @@ class ZikrController extends ChangeNotifier {
       final granted = await _alarmScheduler.requestPermissions();
       if (!granted) {
         item = item.copyWith(enabled: false);
-        showToast('নোটিফিকেশন অনুমতি না থাকায় অ্যালার্ম বন্ধ রাখা হয়েছে');
+        showToast(
+          isEnglish
+              ? 'Saved disabled (notification permission missing)'
+              : 'নোটিফিকেশন অনুমতি না থাকায় অ্যালার্ম বন্ধ রাখা হয়েছে',
+        );
       } else {
-        showToast('জিকির অ্যালার্ম আপডেট হয়েছে');
+        showToast(
+          isEnglish ? 'Zikr alarm updated' : 'জিকির অ্যালার্ম আপডেট হয়েছে',
+        );
       }
     } else {
-      showToast('জিকির অ্যালার্ম আপডেট হয়েছে');
+      showToast(
+        isEnglish ? 'Zikr alarm updated' : 'জিকির অ্যালার্ম আপডেট হয়েছে',
+      );
     }
     alarms[idx] = item;
     _ensureIntegrity();
@@ -1970,7 +2375,9 @@ class ZikrController extends ChangeNotifier {
     notifyListeners();
     await _saveSettings();
     await _syncAlarmsToPlatform();
-    showToast('জিকির অ্যালার্ম মুছে ফেলা হয়েছে');
+    showToast(
+      isEnglish ? 'Zikr alarm deleted' : 'জিকির অ্যালার্ম মুছে ফেলা হয়েছে',
+    );
   }
 
   Future<void> handleAlarmResponse(ZikrAlarmResponseEvent event) async {
@@ -1986,15 +2393,23 @@ class ZikrController extends ChangeNotifier {
         payloadJson: event.payload,
         minutes: minutes,
         useBengaliDigits: useBengaliDigits,
+        isEnglish: isEnglish,
       );
       activeSnoozePrompt = null;
-      showToast('${fmtInt(minutes)} মিনিট পর আবার জানানো হবে');
+      showToast(
+        isEnglish
+            ? 'Reminder snoozed for ${fmtInt(minutes)} min'
+            : '${fmtInt(minutes)} মিনিট পর আবার জানানো হবে',
+      );
       return;
     }
 
     final targetType = (map['target_type'] as String?) ?? 'zikr';
     final targetKey = (map['target_key'] as String?) ?? activeZikrKey;
-    final title = (map['title'] as String?) ?? 'জিকির অ্যালার্ম';
+    final alarmId = (map['alarm_id'] as String?) ?? '';
+    final rawTitle = (map['title'] as String?) ?? 'Zikr Alarm';
+    final matchedAlarm = alarms.where((a) => a.id == alarmId).firstOrNull;
+    final title = matchedAlarm != null ? alarmTitle(matchedAlarm) : rawTitle;
 
     hasStarted = true;
     currentTabIndex = 0;
@@ -2009,8 +2424,9 @@ class ZikrController extends ChangeNotifier {
       await _saveSettings();
     }
 
-    final resolvedTitle =
-        activeCombo != null ? 'সেট: ${activeCombo!.titleBn}' : currentZikr.titleBn;
+    final resolvedTitle = activeCombo != null
+        ? tr.setPrefix(comboTitle(activeCombo!))
+        : zikrTitle(currentZikr);
     activeSnoozePrompt = snoozeMinutes > 0
         ? ActiveAlarmSnoozePrompt(
             title: title,
@@ -2030,9 +2446,14 @@ class ZikrController extends ChangeNotifier {
       payloadJson: prompt.payloadJson,
       minutes: minutes,
       useBengaliDigits: useBengaliDigits,
+      isEnglish: isEnglish,
     );
     activeSnoozePrompt = null;
-    showToast('${fmtInt(minutes)} মিনিট পর আবার জানানো হবে');
+    showToast(
+      isEnglish
+          ? 'Reminder snoozed for ${fmtInt(minutes)} min'
+          : '${fmtInt(minutes)} মিনিট পর আবার জানানো হবে',
+    );
   }
 
   void dismissSnoozePrompt() {
@@ -2060,11 +2481,17 @@ class ZikrController extends ChangeNotifier {
   }) async {
     final cleanName = name.trim();
     final cleanEmail = email.trim().toLowerCase();
-    if (cleanName.isEmpty) return 'আপনার নাম লিখুন';
-    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
-      return 'সঠিক ইমেইল লিখুন';
+    if (cleanName.isEmpty) {
+      return isEnglish ? 'Please enter your name' : 'আপনার নাম লিখুন';
     }
-    if (password.length < 8) return 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে';
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
+      return isEnglish ? 'Enter a valid email' : 'সঠিক ইমেইল লিখুন';
+    }
+    if (password.length < 8) {
+      return isEnglish
+          ? 'Password must be at least 8 characters'
+          : 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে';
+    }
 
     final profile = LocalUserProfile(
       name: cleanName,
@@ -2077,7 +2504,7 @@ class ZikrController extends ChangeNotifier {
     await _persistProfile(cleanEmail, profile);
     await _syncVolumeButtonConfig();
     await _saveSettings();
-    showToast('স্বাগতম, $cleanName!');
+    showToast(isEnglish ? 'Welcome, $cleanName!' : 'স্বাগতম, $cleanName!');
     return null;
   }
 
@@ -2087,22 +2514,26 @@ class ZikrController extends ChangeNotifier {
   }) async {
     final cleanEmail = email.trim().toLowerCase();
     if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
-      return 'সঠিক ইমেইল লিখুন';
+      return isEnglish ? 'Enter a valid email' : 'সঠিক ইমেইল লিখুন';
     }
-    if (password.isEmpty) return 'পাসওয়ার্ড লিখুন';
+    if (password.isEmpty) {
+      return isEnglish ? 'Enter your password' : 'পাসওয়ার্ড লিখুন';
+    }
 
     final existing = _registeredProfiles[cleanEmail];
     if (existing == null) {
-      return 'এই ইমেইলে কোনো লোকাল অ্যাকাউন্ট পাওয়া যায়নি। নতুন অ্যাকাউন্ট খুলুন।';
+      return isEnglish
+          ? 'No local account found for this email. Please sign up first.'
+          : 'এই ইমেইলে কোনো লোকাল অ্যাকাউন্ট পাওয়া যায়নি। নতুন অ্যাকাউন্ট খুলুন।';
     }
     if (existing.password != password) {
-      return 'পাসওয়ার্ড সঠিক নয়';
+      return isEnglish ? 'Incorrect password' : 'পাসওয়ার্ড সঠিক নয়';
     }
     currentUser = existing;
     hasStarted = true;
     await _syncVolumeButtonConfig();
     await _saveSettings();
-    showToast('লগইন সফল হয়েছে');
+    showToast(isEnglish ? 'Signed in' : 'লগইন সফল হয়েছে');
     return null;
   }
 
@@ -2110,7 +2541,7 @@ class ZikrController extends ChangeNotifier {
     currentUser = null;
     notifyListeners();
     await _saveSettings();
-    showToast('গেস্ট মোডে ফিরে এসেছেন');
+    showToast(isEnglish ? 'Switched to Guest Mode' : 'গেস্ট মোডে ফিরে এসেছেন');
   }
 
   // ---------------------------------------------------------------------------
@@ -2125,12 +2556,13 @@ class ZikrController extends ChangeNotifier {
       comboStepIndex = 0;
       comboStepProgress = List<int>.filled(activeCombo!.steps.length, 0);
     }
-    showToast('সব কাউন্ট মুছে ফেলা হয়েছে');
+    showToast(isEnglish ? 'All counts cleared' : 'সব কাউন্ট মুছে ফেলা হয়েছে');
     final store = _store;
     if (store != null) {
       await store.clearCounts();
       await _saveSettings();
     }
+    await syncHomeWidget();
   }
 
   Future<void> resetAllData() async {
@@ -2151,12 +2583,13 @@ class ZikrController extends ChangeNotifier {
     comboStepProgress = [];
     _reportMonthAnchor = null;
     showArabic = false;
-    showToast('সব ডাটা রিসেট করা হয়েছে');
+    showToast(isEnglish ? 'All data reset' : 'সব ডাটা রিসেট করা হয়েছে');
     final store = _store;
     if (store != null) {
       await store.clearCountsAndTargets();
       await _saveSettings();
     }
     await _alarmScheduler?.cancelAll();
+    await syncHomeWidget();
   }
 }

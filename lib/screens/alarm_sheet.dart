@@ -74,7 +74,7 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Zikr Alarm',
+                          ctrl.tr.alarmsTitle,
                           style: TextStyle(
                             fontSize: 19,
                             fontWeight: FontWeight.w700,
@@ -97,9 +97,9 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        child: const Text(
-                          '+ নতুন অ্যালার্ম',
-                          style: TextStyle(
+                        child: Text(
+                          ctrl.tr.newAlarmBtn,
+                          style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -108,7 +108,7 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                       const SizedBox(width: 6),
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
-                        tooltip: 'বন্ধ করুন',
+                        tooltip: ctrl.tr.closeTooltip,
                         icon: Icon(
                           Icons.close_rounded,
                           size: 20,
@@ -124,7 +124,7 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'অফলাইনে প্রতিদিন বা নির্দিষ্ট দিনে জিকিরের সময় মনে করিয়ে দেবে',
+                    ctrl.tr.alarmSheetSubtitle,
                     style: TextStyle(fontSize: 12.5, color: colors.textMuted),
                   ),
                   const SizedBox(height: 12),
@@ -137,6 +137,7 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                                 (status.isAndroid &&
                                     !status.exactAlarmsGranted))) ...[
                           _PermissionWarningCard(
+                            isEnglish: ctrl.isEnglish,
                             status: status,
                             onRequestNotif: () async {
                               await ctrl.requestAlarmPermissions();
@@ -204,7 +205,7 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Custom Zikr Alarm',
+                                          ctrl.tr.customAlarmTitle,
                                           style: TextStyle(
                                             fontSize: 14.5,
                                             fontWeight: FontWeight.w700,
@@ -212,7 +213,7 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                                           ),
                                         ),
                                         Text(
-                                          'নিজের পছন্দমতো সময়, জিকির ও দিন নির্বাচন করুন',
+                                          ctrl.tr.customAlarmSubtitle,
                                           style: TextStyle(
                                             fontSize: 12,
                                             color: colors.textMuted,
@@ -253,7 +254,7 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
-                                      'অ্যালার্ম নির্ভরযোগ্যতা ও সীমাবদ্ধতা',
+                                      ctrl.tr.alarmReliabilityTitle,
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w700,
@@ -265,8 +266,7 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                '• Android: Exact Alarm ও Notification অনুমতি চালু রাখুন এবং ফোনের Battery Optimization থেকে অ্যাপটিকে Unrestricted রাখলে ঠিক সময়ে অ্যালার্ম বাজবে।\n'
-                                '• iOS: সিস্টেমের Local Notification নিয়মে চলে; অ্যাপ ফোর্স-ক্লোজ করলে বা Focus/DND চালু থাকলে সময় ও সাউন্ড সীমিত হতে পারে।',
+                                ctrl.tr.alarmReliabilityBody,
                                 style: TextStyle(
                                   fontSize: 11.8,
                                   height: 1.45,
@@ -291,11 +291,13 @@ class _ZikrAlarmsSheetState extends State<_ZikrAlarmsSheet> {
 
 class _PermissionWarningCard extends StatelessWidget {
   const _PermissionWarningCard({
+    required this.isEnglish,
     required this.status,
     required this.onRequestNotif,
     required this.onRequestExact,
   });
 
+  final bool isEnglish;
   final ZikrAlarmPermissionStatus status;
   final VoidCallback onRequestNotif;
   final VoidCallback onRequestExact;
@@ -318,7 +320,9 @@ class _PermissionWarningCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'অ্যালার্মের জন্য নোটিফিকেশন অনুমতি প্রয়োজন',
+                    isEnglish
+                        ? 'Notification permission is required for alarms'
+                        : 'অ্যালার্মের জন্য নোটিফিকেশন অনুমতি প্রয়োজন',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -339,9 +343,12 @@ class _PermissionWarningCard extends StatelessWidget {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
-                    'অনুমতি দিন',
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  child: Text(
+                    isEnglish ? 'Allow' : 'অনুমতি দিন',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -355,7 +362,9 @@ class _PermissionWarningCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'একদম সঠিক সময়ের জন্য Exact Alarm অনুমতি দিন',
+                    isEnglish
+                        ? 'Allow Exact Alarms for accurate scheduling'
+                        : 'একদম সঠিক সময়ের জন্য Exact Alarm অনুমতি দিন',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -376,9 +385,12 @@ class _PermissionWarningCard extends StatelessWidget {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
-                    'সেট করুন',
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  child: Text(
+                    isEnglish ? 'Enable' : 'সেট করুন',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
@@ -409,13 +421,17 @@ class _AlarmCard extends StatelessWidget {
       alarm.hour,
       alarm.minute,
       controller.useBengaliDigits,
+      english: controller.isEnglish,
     );
-    final daysStr = ZikrFormatters.formatRepeatDays(alarm.repeatDays);
+    final daysStr = ZikrFormatters.formatRepeatDays(
+      alarm.repeatDays,
+      english: controller.isEnglish,
+    );
     final targetTitle = controller.alarmTargetTitle(alarm);
     final isAlarmMode = alarm.mode == ZikrAlarmMode.alarm;
     final snoozeStr = alarm.snoozeMinutes > 0
-        ? 'স্নুজ: ${controller.fmtInt(alarm.snoozeMinutes)} মিঃ'
-        : 'স্নুজ বন্ধ';
+        ? controller.tr.snoozeShort(controller.fmtInt(alarm.snoozeMinutes))
+        : controller.tr.snoozeOff;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -438,7 +454,7 @@ class _AlarmCard extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              alarm.titleBn,
+                              controller.alarmTitle(alarm),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -463,7 +479,9 @@ class _AlarmCard extends StatelessWidget {
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
-                              isAlarmMode ? 'অ্যালার্ম' : 'রিমাইন্ডার',
+                              isAlarmMode
+                                  ? controller.tr.alarmModeAlarm
+                                  : controller.tr.alarmModeReminder,
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
@@ -565,7 +583,9 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
   void initState() {
     super.initState();
     final e = widget.existing;
-    _titleCtrl = TextEditingController(text: e?.titleBn ?? '');
+    _titleCtrl = TextEditingController(
+      text: e != null ? widget.controller.alarmTitle(e) : '',
+    );
     _time = e != null
         ? TimeOfDay(hour: e.hour, minute: e.minute)
         : const TimeOfDay(hour: 6, minute: 0);
@@ -596,13 +616,22 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
 
   Future<void> _save() async {
     if (_repeatDays.isEmpty) {
-      setState(() => _errorText = 'কমপক্ষে ১টি দিন নির্বাচন করুন');
+      setState(
+        () => _errorText = widget.controller.isEnglish
+            ? 'Select at least 1 day'
+            : 'কমপক্ষে ১টি দিন নির্বাচন করুন',
+      );
       return;
     }
 
     final fallbackTitle = _targetType == 'combo'
-        ? (widget.controller.findCombo(_targetKey)?.titleBn ?? 'জিকির অ্যালার্ম')
-        : widget.controller.getZikrByKey(_targetKey).titleBn;
+        ? (widget.controller.findCombo(_targetKey) != null
+            ? widget.controller
+                .comboTitle(widget.controller.findCombo(_targetKey)!)
+            : widget.controller.tr.alarmsTitle)
+        : widget.controller.zikrTitle(
+            widget.controller.getZikrByKey(_targetKey),
+          );
     final cleanTitle = _titleCtrl.text.trim().isEmpty
         ? fallbackTitle
         : _titleCtrl.text.trim();
@@ -657,6 +686,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
       _time.hour,
       _time.minute,
       ctrl.useBengaliDigits,
+      english: ctrl.isEnglish,
     );
 
     final validZikrKey = zikrs.any((z) => z.key == _targetKey)
@@ -682,8 +712,8 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                   Expanded(
                     child: Text(
                       widget.existing != null
-                          ? 'অ্যালার্ম এডিট করুন'
-                          : 'নতুন জিকির অ্যালার্ম',
+                          ? ctrl.tr.editAlarmTitle
+                          : ctrl.tr.newAlarmTitle,
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
@@ -693,14 +723,18 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                   ),
                   if (widget.existing != null && !widget.existing!.isPreset)
                     IconButton(
-                      tooltip: 'অ্যালার্ম মুছুন',
+                      tooltip: ctrl.isEnglish ? 'Delete alarm' : 'অ্যালার্ম মুছুন',
                       onPressed: () async {
                         final ok = await showZikrConfirmDialog(
                           context,
-                          title: 'অ্যালার্ম মুছবেন?',
-                          message:
-                              '"${widget.existing!.titleBn}" অ্যালার্মটি মুছে যাবে।',
-                          confirmLabel: 'হ্যাঁ, মুছুন',
+                          title: ctrl.isEnglish
+                              ? 'Delete this alarm?'
+                              : 'অ্যালার্ম মুছবেন?',
+                          message: ctrl.isEnglish
+                              ? '"${ctrl.alarmTitle(widget.existing!)}" will be deleted.'
+                              : '"${widget.existing!.titleBn}" অ্যালার্মটি মুছে যাবে।',
+                          cancelLabel: ctrl.tr.cancelDefaultBtn,
+                          confirmLabel: ctrl.tr.confirmDeleteBtn,
                         );
                         if (ok) {
                           await ctrl.deleteAlarm(widget.existing!.id);
@@ -715,7 +749,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                     ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    tooltip: 'বন্ধ করুন',
+                    tooltip: ctrl.tr.closeTooltip,
                     icon: Icon(
                       Icons.close_rounded,
                       size: 20,
@@ -733,7 +767,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
 
               // Title
               Text(
-                'অ্যালার্মের নাম',
+                ctrl.isEnglish ? 'Alarm Label' : 'অ্যালার্মের নাম',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -743,15 +777,17 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
               const SizedBox(height: 6),
               TextField(
                 controller: _titleCtrl,
-                decoration: const InputDecoration(
-                  hintText: 'যেমন: ফজরের পর তাসবিহ',
+                decoration: InputDecoration(
+                  hintText: ctrl.isEnglish
+                      ? 'e.g. Post-Fajr Tasbih'
+                      : 'যেমন: ফজরের পর তাসবিহ',
                 ),
               ),
               const SizedBox(height: 14),
 
               // Time Picker
               Text(
-                'সময় নির্বাচন করুন',
+                ctrl.isEnglish ? 'Time' : 'সময় নির্বাচন করুন',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -791,7 +827,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                         ),
                       ),
                       Text(
-                        'বদলান',
+                        ctrl.isEnglish ? 'Change' : 'বদলান',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -806,7 +842,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
 
               // Target Type & Zikr Selection
               Text(
-                'কোন জিকিরের জন্য অ্যালার্ম?',
+                ctrl.isEnglish ? 'Zikr to Open' : 'কোন জিকিরের জন্য অ্যালার্ম?',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -823,7 +859,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                 child: Row(
                   children: [
                     _SegmentOption(
-                      label: 'একটি জিকির',
+                      label: ctrl.isEnglish ? 'Single Zikr' : 'একটি জিকির',
                       selected: _targetType == 'zikr',
                       onTap: () => setState(() {
                         _targetType = 'zikr';
@@ -831,7 +867,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                       }),
                     ),
                     _SegmentOption(
-                      label: 'জিকির সেট',
+                      label: ctrl.isEnglish ? 'Zikr Set' : 'জিকির সেট',
                       selected: _targetType == 'combo',
                       onTap: () => setState(() {
                         _targetType = 'combo';
@@ -851,7 +887,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                         (z) => DropdownMenuItem<String>(
                           value: z.key,
                           child: Text(
-                            z.titleBn,
+                            ctrl.zikrTitle(z),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -870,7 +906,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                         (c) => DropdownMenuItem<String>(
                           value: c.key,
                           child: Text(
-                            c.titleBn,
+                            ctrl.comboTitle(c),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -887,7 +923,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      'কোন কোন দিন বাজবে?',
+                      ctrl.isEnglish ? 'Repeat Days' : 'কোন কোন দিন বাজবে?',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -913,7 +949,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        'প্রতিদিন',
+                        ctrl.isEnglish ? 'Daily' : 'প্রতিদিন',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -953,7 +989,10 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            ZikrFormatters.weekdayShortBn(day),
+                            ZikrFormatters.weekdayShort(
+                              day,
+                              english: ctrl.isEnglish,
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -974,7 +1013,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
 
               // Mode Selection: Normal Reminder vs Alarm Mode
               Text(
-                'নোটিফিকেশন মোড',
+                ctrl.isEnglish ? 'Notification Mode' : 'নোটিফিকেশন মোড',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -985,8 +1024,12 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
               Row(
                 children: [
                   _ModeCard(
-                    title: 'সাধারণ রিমাইন্ডার',
-                    subtitle: 'নরমাল নোটিফিকেশন',
+                    title: ctrl.isEnglish
+                        ? 'Normal Reminder'
+                        : 'সাধারণ রিমাইন্ডার',
+                    subtitle: ctrl.isEnglish
+                        ? 'Standard notification'
+                        : 'নরমাল নোটিফিকেশন',
                     icon: Icons.notifications_none_rounded,
                     selected: _mode == ZikrAlarmMode.reminder,
                     onTap: () =>
@@ -994,8 +1037,10 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                   ),
                   const SizedBox(width: 10),
                   _ModeCard(
-                    title: 'অ্যালার্ম মোড',
-                    subtitle: 'শব্দ ও ভাইব্রেশনসহ',
+                    title: ctrl.isEnglish ? 'Alarm Mode' : 'অ্যালার্ম মোড',
+                    subtitle: ctrl.isEnglish
+                        ? 'Sound & vibration alert'
+                        : 'শব্দ ও ভাইব্রেশনসহ',
                     icon: Icons.alarm_rounded,
                     selected: _mode == ZikrAlarmMode.alarm,
                     onTap: () => setState(() => _mode = ZikrAlarmMode.alarm),
@@ -1006,7 +1051,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
 
               // Snooze
               Text(
-                'স্নুজ (পুনরায় রিমাইন্ডার)',
+                ctrl.isEnglish ? 'Snooze' : 'স্নুজ (পুনরায় রিমাইন্ডার)',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -1018,8 +1063,10 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                 children: [0, 5, 10, 15].map((mins) {
                   final selected = _snoozeMinutes == mins;
                   final label = mins == 0
-                      ? 'বন্ধ'
-                      : '${ctrl.fmtInt(mins)} মিঃ';
+                      ? (ctrl.isEnglish ? 'Off' : 'বন্ধ')
+                      : (ctrl.isEnglish
+                          ? '${ctrl.fmtInt(mins)} min'
+                          : '${ctrl.fmtInt(mins)} মিঃ');
                   return Expanded(
                     child: Padding(
                       padding: EdgeInsets.only(right: mins == 15 ? 0 : 8),
@@ -1057,7 +1104,7 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                 activeThumbColor: colors.accentText,
                 activeTrackColor: colors.accent,
                 title: Text(
-                  'অ্যালার্ম চালু রাখুন',
+                  ctrl.isEnglish ? 'Enable Alarm' : 'অ্যালার্ম চালু রাখুন',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
@@ -1090,9 +1137,12 @@ class _AlarmEditorSheetState extends State<_AlarmEditorSheet> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                child: const Text(
-                  'সেভ করুন',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                child: Text(
+                  ctrl.tr.saveBtn,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],

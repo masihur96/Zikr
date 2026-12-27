@@ -82,13 +82,14 @@ class _FocusScreenState extends State<FocusScreen>
     final count = ctrl.currentCount;
     final target = ctrl.currentTarget;
 
+    final titleText = ctrl.zikrTitle(zikr);
     final headerTitle = combo != null
-        ? '${zikr.titleBn} · ${ctrl.fmtInt(ctrl.comboStepIndex + 1)}/${ctrl.fmtInt(combo.steps.length)}'
-        : zikr.titleBn;
+        ? '$titleText · ${ctrl.fmtInt(ctrl.comboStepIndex + 1)}/${ctrl.fmtInt(combo.steps.length)}'
+        : titleText;
 
     return Semantics(
       container: true,
-      label: 'ফোকাস কাউন্টার',
+      label: ctrl.tr.focusScreenSemantics,
       child: Container(
         color: colors.bg,
         child: SafeArea(
@@ -100,7 +101,7 @@ class _FocusScreenState extends State<FocusScreen>
                 child: Row(
                   children: [
                     Tooltip(
-                      message: 'মূল স্ক্রিনে ফিরুন',
+                      message: ctrl.tr.backToMainTooltip,
                       child: Material(
                         color: colors.surface,
                         shape: const CircleBorder(),
@@ -159,9 +160,13 @@ class _FocusScreenState extends State<FocusScreen>
                             subtitle: combo == null
                                 ? ''
                                 : (ctrl.isComboCompleted
-                                    ? 'সেট সম্পন্ন!'
-                                    : 'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}'),
+                                    ? ctrl.tr.setCompleted
+                                    : ctrl.tr.setSummary(
+                                        ctrl.fmtInt(ctrl.comboCompletedCount),
+                                        ctrl.fmtInt(ctrl.comboTotalTarget),
+                                      )),
                             targetLabel: '/ ${ctrl.fmtInt(target)}',
+                            semanticsLabel: ctrl.tr.tapSemantics,
                             targetPulseRevision: ctrl.targetPulseRevision,
                             onTap: () => ctrl.applyDelta(1),
                           ),
@@ -173,7 +178,7 @@ class _FocusScreenState extends State<FocusScreen>
                           Expanded(
                             child: Semantics(
                               button: true,
-                              label: 'ট্যাপ করে গুনুন',
+                              label: ctrl.tr.tapSemantics,
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () => ctrl.applyDelta(1),
@@ -223,8 +228,13 @@ class _FocusScreenState extends State<FocusScreen>
                                         const SizedBox(height: 6),
                                         Text(
                                           ctrl.isComboCompleted
-                                              ? 'সেট সম্পন্ন!'
-                                              : 'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}',
+                                              ? ctrl.tr.setCompleted
+                                              : ctrl.tr.setSummary(
+                                                  ctrl.fmtInt(
+                                                      ctrl.comboCompletedCount),
+                                                  ctrl.fmtInt(
+                                                      ctrl.comboTotalTarget),
+                                                ),
                                           style: TextStyle(
                                             fontSize: 13.5,
                                             fontWeight: FontWeight.w600,
@@ -246,6 +256,7 @@ class _FocusScreenState extends State<FocusScreen>
                                 count: count,
                                 target: target,
                                 slideDir: ctrl.tasbihSlideDir,
+                                semanticsLabel: ctrl.tr.tasbihSemantics,
                                 contextKey:
                                     '${ctrl.activeComboKey ?? ''}:${ctrl.currentZikr.key}:${ctrl.comboStepIndex}',
                                 onCountIncrement: () => ctrl.applyDelta(1),
@@ -287,9 +298,10 @@ class _FocusScreenState extends State<FocusScreen>
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              ctrl.volumeButtonCounting
-                                  ? 'ভলিউম গণনা চালু (${ctrl.volumeDownCounts ? 'Up / Down' : 'Up'})'
-                                  : 'ভলিউম বাটনে গণনা (Eyes-Free)',
+                              ctrl.tr.volumeFocusPill(
+                                ctrl.volumeButtonCounting,
+                                ctrl.volumeDownCounts,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

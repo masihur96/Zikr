@@ -10,10 +10,12 @@ import 'package:zikr/data/default_zikrs.dart';
 import 'package:zikr/data/zikr_hive_store.dart';
 import 'package:zikr/main.dart';
 import 'package:zikr/models/zikr_models.dart';
+import 'package:zikr/services/home_widget_service.dart';
 import 'package:zikr/services/report_export_service.dart';
 import 'package:zikr/services/volume_button_service.dart';
 import 'package:zikr/services/zikr_alarm_service.dart';
 import 'package:zikr/state/zikr_controller.dart';
+import 'package:zikr/theme/app_theme.dart';
 import 'package:zikr/utils/formatters.dart';
 import 'package:zikr/widgets/monthly_heatmap_card.dart';
 import 'package:zikr/widgets/report_export_sheets.dart';
@@ -94,6 +96,8 @@ class _FakeAlarmScheduler implements ZikrAlarmScheduler {
     required List<ZikrAlarm> alarms,
     required String Function(ZikrAlarm alarm) targetTitleResolver,
     required bool useBengaliDigits,
+    bool isEnglish = false,
+    String Function(ZikrAlarm alarm)? alarmTitleResolver,
   }) async {
     syncedSnapshots.add(List<ZikrAlarm>.from(alarms));
   }
@@ -103,6 +107,7 @@ class _FakeAlarmScheduler implements ZikrAlarmScheduler {
     required String payloadJson,
     required int minutes,
     required bool useBengaliDigits,
+    bool isEnglish = false,
   }) async {
     snoozes.add((payloadJson: payloadJson, minutes: minutes));
   }
@@ -171,6 +176,7 @@ Future<ZikrController> _createController({
   void Function(ZikrVibrationKind kind)? onVibrate,
   ZikrAlarmScheduler? alarmScheduler,
   ReportExporter? reportExporter,
+  HomeWidgetBridge? homeWidgetBridge,
 }) async {
   final (store, dir) = await _openTempStore();
   addTearDown(() async {
@@ -186,9 +192,37 @@ Future<ZikrController> _createController({
     onVibrate: onVibrate,
     alarmScheduler: alarmScheduler,
     reportExporter: reportExporter,
+    homeWidgetBridge: homeWidgetBridge,
   );
   await controller.init();
   return controller;
+}
+
+class _FakeHomeWidgetBridge implements HomeWidgetBridge {
+  final StreamController<void> _updatesCtrl = StreamController<void>.broadcast();
+  final List<HomeWidgetSnapshot> pushedSnapshots = [];
+  final List<HomeWidgetIncrementEvent> queuedIncrements = [];
+
+  void emitWidgetUpdate() => _updatesCtrl.add(null);
+
+  @override
+  Stream<void> get widgetUpdates => _updatesCtrl.stream;
+
+  @override
+  Future<void> pushSnapshot(HomeWidgetSnapshot snapshot) async {
+    pushedSnapshots.add(snapshot);
+  }
+
+  @override
+  Future<List<HomeWidgetIncrementEvent>> consumePendingIncrements() async {
+    if (queuedIncrements.isEmpty) return const [];
+    final copy = List<HomeWidgetIncrementEvent>.from(queuedIncrements);
+    queuedIncrements.clear();
+    return copy;
+  }
+
+  @override
+  Future<void> dispose() => _updatesCtrl.close();
 }
 
 void main() {
@@ -800,6 +834,8 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).last,
       );
+      await tester.ensureVisible(find.text('জিকির লিস্ট সাজান'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('জিকির লিস্ট সাজান'));
       await tester.pumpAndSettle();
 
@@ -814,6 +850,8 @@ void main() {
 
       // Close Arrange sheet (Settings sheet stays open underneath), open Combos -> New Combo -> verify stable step keys
       await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('জিকির সেট (পরপর পড়া)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('জিকির সেট (পরপর পড়া)'));
       await tester.pumpAndSettle();
@@ -1563,6 +1601,425 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(exporter.sharedFiles.any((f) => f.mimeType == 'image/png'), isTrue);
+    });
+
+    test(
+        'per-tap haptic defaults off, fires tapHaptic per forward tap, prioritizes targetComplete, and persists OLED + perTapHaptic in Hive',
+        () async {
+      final events = <ZikrVibrationKind>[];
+      final (store, dir) = await _openTempStore();
+      addTearDown(() async {
+        await store.close();
+        if (dir.existsSync()) await dir.delete(recursive: true);
+      });
+
+      final ctrl = ZikrController(
+        store: store,
+        clock: () => DateTime(2026, 12, 27, 8, 30),
+        enablePlatformPlugins: false,
+        onVibrate: events.add,
+      );
+      await ctrl.init();
+
+      // Defaults: target vibration ON, per-tap haptic OFF, light theme
+      expect(ctrl.vibrationEnabled, isTrue);
+      expect(ctrl.perTapHaptic, isFalse);
+      expect(ctrl.themePreference, ThemePreference.light);
+      expect(ZikrColors.oled.bg, const Color(0xFF000000));
+      expect(ZikrColors.oled.outerBg, const Color(0xFF000000));
+
+      await ctrl.setSessionTarget('subhanallah', 5);
+      await ctrl.applyDelta(1);
+      await ctrl.applyDelta(1);
+      await ctrl.applyDelta(1);
+      expect(events, isEmpty);
+
+      // Completing target triggers only targetComplete
+      await ctrl.applyDelta(2);
+      expect(events, [ZikrVibrationKind.targetComplete]);
+
+      // Enable per-tap haptic -> subtle preview fires, then per-tap fires until target
+      events.clear();
+      await ctrl.setPerTapHaptic(true);
+      expect(ctrl.perTapHaptic, isTrue);
+      expect(events, [ZikrVibrationKind.tapHaptic]);
+
+      events.clear();
+      await ctrl.applyDelta(1); // 6
+      await ctrl.applyDelta(1); // 7
+      await ctrl.applyDelta(1); // 8
+      await ctrl.applyDelta(1); // 9
+      await ctrl.applyDelta(1); // 10 (target!)
+      expect(events, [
+        ZikrVibrationKind.tapHaptic,
+        ZikrVibrationKind.tapHaptic,
+        ZikrVibrationKind.tapHaptic,
+        ZikrVibrationKind.tapHaptic,
+        ZikrVibrationKind.targetComplete,
+      ]);
+
+      // Decrement (-1) stays silent
+      events.clear();
+      await ctrl.applyDelta(-1);
+      expect(events, isEmpty);
+
+      // Master vibration mute silences taps while keeping perTapHaptic saved;
+      // re-enabling perTapHaptic turns master vibration back on cleanly.
+      await ctrl.setVibrationEnabled(false);
+      await ctrl.applyDelta(1);
+      expect(events, isEmpty);
+      expect(ctrl.perTapHaptic, isTrue);
+
+      await ctrl.setPerTapHaptic(false);
+      expect(ctrl.perTapHaptic, isFalse);
+      await ctrl.setPerTapHaptic(true);
+      expect(ctrl.vibrationEnabled, isTrue);
+      expect(events, [ZikrVibrationKind.tapHaptic]);
+
+      // Cycle themes: light -> dark -> oled -> light, then select OLED
+      await ctrl.toggleTheme();
+      expect(ctrl.themePreference, ThemePreference.dark);
+      expect(ctrl.isDarkMode, isTrue);
+      expect(ctrl.isOledMode, isFalse);
+
+      await ctrl.toggleTheme();
+      expect(ctrl.themePreference, ThemePreference.oled);
+      expect(ctrl.isDarkMode, isTrue);
+      expect(ctrl.isOledMode, isTrue);
+
+      await ctrl.toggleTheme();
+      expect(ctrl.themePreference, ThemePreference.light);
+
+      await ctrl.setTheme(ThemePreference.oled);
+
+      // Reopen Hive store to verify persistence across restarts
+      await store.close();
+      Hive.init(dir.path);
+      final reopenedStore = await ZikrHiveStore.openBoxes();
+      addTearDown(reopenedStore.close);
+
+      final reloaded = ZikrController(
+        store: reopenedStore,
+        clock: () => DateTime(2026, 12, 27, 8, 30),
+        enablePlatformPlugins: false,
+      );
+      await reloaded.init();
+      expect(reloaded.perTapHaptic, isTrue);
+      expect(reloaded.themePreference, ThemePreference.oled);
+      expect(reloaded.isOledMode, isTrue);
+    });
+
+    testWidgets(
+        'settings toggles per-tap haptic and applies Pure Black OLED (#000000) theme',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final events = <ZikrVibrationKind>[];
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 27, 8, 30),
+        enablePlatformPlugins: false,
+        onVibrate: events.add,
+      );
+      await ctrl.continueAsGuest();
+
+      await tester.pumpWidget(ZikrApp(controller: ctrl));
+      await tester.pumpAndSettle();
+
+      // Default: tap does NOT trigger per-tap haptic
+      await tester.tap(find.text('ট্যাপ করুন'));
+      await tester.pumpAndSettle();
+      expect(events, isEmpty);
+
+      // Open Settings -> select OLED (#000000) & turn Per-Tap Haptic ON
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('OLED'));
+      await tester.pumpAndSettle();
+      expect(ctrl.themePreference, ThemePreference.oled);
+      expect(ctrl.isOledMode, isTrue);
+      expect(find.text('Pure Black OLED (#000000)'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('প্রতি ট্যাপে হ্যাপটিক (Per-Tap)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('প্রতি ট্যাপে হ্যাপটিক (Per-Tap)'));
+      await tester.pumpAndSettle();
+      expect(ctrl.perTapHaptic, isTrue);
+      expect(events, [ZikrVibrationKind.tapHaptic]);
+
+      // Close settings -> verify Scaffold background is true #000000 black
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(scaffold.backgroundColor, const Color(0xFF000000));
+
+      // Tapping Counter and Focus Mode triggers subtle tapHaptic
+      events.clear();
+      await tester.tap(find.text('ট্যাপ করুন'));
+      await tester.pumpAndSettle();
+      expect(events, [ZikrVibrationKind.tapHaptic]);
+
+      await tester.tap(find.text('ফোকাস'));
+      await tester.pumpAndSettle();
+      events.clear();
+      await tester.tap(find.text('/ ৩৩'));
+      await tester.pumpAndSettle();
+      expect(events, [ZikrVibrationKind.tapHaptic]);
+
+      // Close Focus Mode -> TopBar theme button cycles OLED back to Light
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.wb_sunny_outlined));
+      await tester.pumpAndSettle();
+      expect(ctrl.themePreference, ThemePreference.light);
+    });
+  });
+
+  group('Optional English UI Mode', () {
+    test(
+        'provides English translations for all 29 built-in Zikrs and persists language choice in Hive',
+        () async {
+      // Every built-in Zikr has English transliteration, meaning, and virtue
+      expect(kBuiltinZikrs.length, 29);
+      for (final item in kBuiltinZikrs) {
+        final tr = kBuiltinZikrEn[item.key];
+        expect(tr, isNotNull, reason: 'Missing English entry for ${item.key}');
+        expect(tr!.title.trim(), isNotEmpty);
+        expect(tr.meaning.trim(), isNotEmpty);
+        expect(tr.virtue.trim(), isNotEmpty);
+      }
+
+      final (store, dir) = await _openTempStore();
+      var alive = true;
+      addTearDown(() async {
+        if (alive) {
+          await store.close();
+        }
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      });
+
+      final bridge = _FakeHomeWidgetBridge();
+      final ctrl = ZikrController(
+        store: store,
+        clock: () => DateTime(2026, 12, 27, 9, 0),
+        enablePlatformPlugins: false,
+        homeWidgetBridge: bridge,
+      );
+      await ctrl.init();
+      expect(ctrl.appLanguage, AppLanguage.bn);
+      expect(ctrl.numeralStyle, NumeralStyle.bengali);
+
+      // Switching to English auto-switches numerals to Latin and localizes domain content
+      await ctrl.setLanguage(AppLanguage.en);
+      await ctrl.applyDelta(2);
+      expect(ctrl.appLanguage, AppLanguage.en);
+      expect(ctrl.isEnglish, isTrue);
+      expect(ctrl.numeralStyle, NumeralStyle.latin);
+      expect(ctrl.zikrTitle(ctrl.currentZikr), 'SubhanAllah');
+      expect(ctrl.zikrMeaning(ctrl.currentZikr),
+          'Glory be to Allah (He is free from every imperfection).');
+      expect(ctrl.comboTitle(kDefaultFatemiCombo), 'Tasbih Fatimi');
+      expect(ctrl.alarmTitle(ctrl.alarms.first), 'Morning Zikr');
+      final csv = ctrl.buildCsvExport(range: ReportRange.today);
+      expect(csv, contains('Date,Weekday,Zikr,Count'));
+      expect(csv, contains('SubhanAllah'));
+      expect(
+        ctrl.buildSummaryShareText(ReportRange.today),
+        contains('Zikr Summary'),
+      );
+      expect(bridge.pushedSnapshots.last.isEnglish, isTrue);
+      expect(bridge.pushedSnapshots.last.activeTitle, 'SubhanAllah');
+
+      // User can independently re-enable Bengali numerals while staying in English UI
+      await ctrl.setNumeralStyle(NumeralStyle.bengali);
+      expect(ctrl.isEnglish, isTrue);
+      expect(ctrl.useBengaliDigits, isTrue);
+
+      // Reopen Hive store to confirm persistence across restarts
+      alive = false;
+      await store.close();
+      Hive.init(dir.path);
+      final reopened = await ZikrHiveStore.openBoxes();
+      addTearDown(reopened.close);
+
+      final reloaded = ZikrController(
+        store: reopened,
+        clock: () => DateTime(2026, 12, 27, 9, 5),
+        enablePlatformPlugins: false,
+      );
+      await reloaded.init();
+      expect(reloaded.appLanguage, AppLanguage.en);
+      expect(reloaded.numeralStyle, NumeralStyle.bengali);
+    });
+
+    testWidgets(
+        'switching to English in Settings translates Counter, Reports, Heatmap & Alarms UI',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 27, 9, 30),
+        enablePlatformPlugins: false,
+      );
+      await ctrl.continueAsGuest();
+
+      await tester.pumpWidget(ZikrApp(controller: ctrl));
+      await tester.pumpAndSettle();
+
+      // Open Settings and choose English
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('English'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+
+      // Close Settings -> Counter view & Nav bar are in English
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('SubhanAllah'), findsWidgets);
+      expect(find.text('Tap to count'), findsOneWidget);
+      expect(find.text('Reports'), findsOneWidget);
+      expect(find.text('Focus'), findsOneWidget);
+
+      await tester.tap(find.text('Tap to count'));
+      await tester.pumpAndSettle();
+      expect(ctrl.currentCount, 1);
+
+      // Navigate to Reports & Monthly Heatmap
+      await tester.tap(find.text('Reports'));
+      await tester.pumpAndSettle();
+      expect(find.text('Analytics & Reports'), findsOneWidget);
+      expect(find.text('CSV Export'), findsOneWidget);
+      expect(find.text('Summary Card'), findsOneWidget);
+
+      await tester.tap(find.text('This Month'));
+      await tester.pumpAndSettle();
+      expect(find.text('Monthly Activity Calendar'), findsOneWidget);
+
+      // Open Alarms sheet -> verify English alarm titles
+      await tester.tap(find.byTooltip('Zikr Alarms'));
+      await tester.pumpAndSettle();
+      expect(find.text('Zikr Alarm'), findsOneWidget);
+      expect(find.text('Morning Zikr'), findsOneWidget);
+      expect(find.text('Evening Zikr'), findsOneWidget);
+    });
+  });
+
+  group('Home Screen Widget sync & +1 reconciliation', () {
+    test(
+        'pushes up-to-date HomeWidgetSnapshot with streakWithoutToday on state changes',
+        () async {
+      final (store, dir) = await _openTempStore();
+      addTearDown(() async {
+        await store.close();
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      });
+
+      // Seed yesterday with 10 counts so streak without today = 1
+      await store.saveDailyLog('2026-12-26', {'subhanallah': 10});
+
+      final bridge = _FakeHomeWidgetBridge();
+      final ctrl = ZikrController(
+        store: store,
+        clock: () => DateTime(2026, 12, 27, 9, 0),
+        enablePlatformPlugins: false,
+        homeWidgetBridge: bridge,
+      );
+      await ctrl.init();
+
+      final initial = bridge.pushedSnapshots.last;
+      expect(initial.todayTotal, 0);
+      expect(initial.todayDateKey, '2026-12-27');
+      expect(initial.streakDays, 1);
+      expect(initial.streakIfTodayZero, 1);
+      expect(initial.activeZikrKey, 'subhanallah');
+      expect(initial.activeTarget, 33);
+      expect(initial.isDarkMode, isFalse);
+
+      // Count +1 inside app -> snapshot updates today, activeCount, and streakDays (1 + 1 = 2)
+      await ctrl.applyDelta(1);
+      final afterTap = bridge.pushedSnapshots.last;
+      expect(afterTap.activeCount, 1);
+      expect(afterTap.todayTotal, 1);
+      expect(afterTap.streakDays, 2);
+      expect(afterTap.streakIfTodayZero, 1);
+
+      // Switching theme & language pushes matching snapshot styling & title
+      await ctrl.setTheme(ThemePreference.oled);
+      await ctrl.setLanguage(AppLanguage.en);
+      final themed = bridge.pushedSnapshots.last;
+      expect(themed.isDarkMode, isTrue);
+      expect(themed.isOledMode, isTrue);
+      expect(themed.isEnglish, isTrue);
+      expect(themed.useBengaliDigits, isFalse);
+      expect(themed.activeTitle, 'SubhanAllah');
+    });
+
+    test(
+        'reconciles queued widget +1 increments on startup and live stream across combo steps',
+        () async {
+      final (store, dir) = await _openTempStore();
+      addTearDown(() async {
+        await store.close();
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      });
+
+      final bridge = _FakeHomeWidgetBridge()
+        ..queuedIncrements.add(
+          const HomeWidgetIncrementEvent(
+            dateKey: '2026-12-27',
+            delta: 4,
+            zikrKey: 'subhanallah',
+          ),
+        );
+
+      final ctrl = ZikrController(
+        store: store,
+        clock: () => DateTime(2026, 12, 27, 10, 0),
+        enablePlatformPlugins: false,
+        homeWidgetBridge: bridge,
+      );
+      await ctrl.init();
+
+      expect(bridge.queuedIncrements, isEmpty);
+      expect(ctrl.currentCount, 4);
+      expect(ctrl.todayTotal, 4);
+
+      // Now select Fatemi combo, advance near step 0 target (30/33), and simulate +5 via widget
+      await ctrl.selectCombo('fatemi');
+      await ctrl.applyDelta(30);
+      expect(ctrl.comboStepIndex, 0);
+      expect(ctrl.comboStepProgress[0], 30);
+
+      bridge.queuedIncrements.add(
+        const HomeWidgetIncrementEvent(
+          dateKey: '2026-12-27',
+          delta: 5,
+          zikrKey: 'subhanallah',
+          comboKey: 'fatemi',
+        ),
+      );
+      bridge.emitWidgetUpdate();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      // Step 0 finished (30 + 3 = 33) and remaining 2 rolled into step 1 (alhamdulillah)
+      expect(ctrl.comboStepIndex, 1);
+      expect(ctrl.comboStepProgress[0], 33);
+      expect(ctrl.comboStepProgress[1], 2);
+      expect(ctrl.todayTotal, 39);
+      expect(bridge.pushedSnapshots.last.activeCount, 2);
+      expect(bridge.pushedSnapshots.last.activeZikrKey, 'alhamdulillah');
     });
   });
 }

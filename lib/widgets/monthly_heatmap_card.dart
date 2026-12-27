@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../models/zikr_models.dart';
 import '../state/zikr_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
@@ -91,14 +92,9 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
         ZikrFormatters.saturdayFirstColumnIndex(monthDays.first.key.weekday);
     final totalCells = firstOffset + monthDays.length;
     final weekCount = (totalCells / 7).ceil();
-    const weekdayHeaders = [
-      'শনি',
-      'রবি',
-      'সোম',
-      'মঙ্গল',
-      'বুধ',
-      'বৃহঃ',
-      'শুক্র',
+    final weekdayHeaders = [
+      for (final d in kWeekdaysSatToFri)
+        ZikrFormatters.weekdayShort(d, english: ctrl.isEnglish),
     ];
 
     return Container(
@@ -118,7 +114,7 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'মাসিক ক্যালেন্ডার হিটম্যাপ',
+                      ctrl.tr.monthlyHeatmapTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -134,7 +130,7 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
                           setState(() => _selectedDate = today);
                         },
                         child: Text(
-                          'এই মাসে ফিরে যান',
+                          ctrl.tr.backToCurrentMonth,
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -157,7 +153,7 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      tooltip: 'আগের মাস',
+                      tooltip: ctrl.tr.prevMonthTooltip,
                       onPressed: ctrl.canGoToPrevReportMonth
                           ? () {
                               ctrl.shiftReportMonth(-1);
@@ -183,6 +179,7 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
                         ZikrFormatters.formatMonthYear(
                           monthAnchor,
                           ctrl.useBengaliDigits,
+                          english: ctrl.isEnglish,
                         ),
                         style: TextStyle(
                           fontSize: 12,
@@ -192,7 +189,7 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'পরের মাস',
+                      tooltip: ctrl.tr.nextMonthTooltip,
                       onPressed: ctrl.canGoToNextReportMonth
                           ? () {
                               ctrl.shiftReportMonth(1);
@@ -270,7 +267,7 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
           Row(
             children: [
               Text(
-                'কম',
+                ctrl.tr.lessLabel,
                 style: TextStyle(fontSize: 10.5, color: colors.textSubtle),
               ),
               const SizedBox(width: 4),
@@ -289,7 +286,7 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
                 ),
               const SizedBox(width: 2),
               Text(
-                'বেশি',
+                ctrl.tr.moreLabel,
                 style: TextStyle(fontSize: 10.5, color: colors.textSubtle),
               ),
               const SizedBox(width: 8),
@@ -299,9 +296,11 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      bestDay.count > 0
-                          ? 'সক্রিয় ${ctrl.fmtInt(activeDays)} দিন · সেরা ${ctrl.fmtInt(bestDay.count)}'
-                          : 'সক্রিয় ${ctrl.fmtInt(activeDays)} দিন',
+                      ctrl.tr.heatmapHighlight(
+                        ctrl.fmtInt(activeDays),
+                        ctrl.fmtInt(bestDay.count),
+                        hasBest: bestDay.count > 0,
+                      ),
                       maxLines: 1,
                       style: TextStyle(
                         fontSize: 11,
@@ -387,7 +386,7 @@ class _MonthlyHeatmapCardState extends State<MonthlyHeatmapCard> {
       child: Tooltip(
         message: isFuture
             ? fullDayMonth
-            : '$fullDayMonth: ${ctrl.fmtInt(count)} বার',
+            : '$fullDayMonth: ${ctrl.tr.timesCount(ctrl.fmtInt(count))}',
         child: Material(
           color: fillColor,
           shape: RoundedRectangleBorder(
@@ -478,9 +477,12 @@ class _SelectedHeatmapDayPanel extends StatelessWidget {
     final total = controller.dayTotal(date);
     final entries = controller.breakdownForDate(date);
     final dateText = controller.fmtDigits(
-      '${date.day} ${ZikrFormatters.monthNameBn(date.month)} ${date.year}',
+      '${date.day} ${ZikrFormatters.monthName(date.month, english: controller.isEnglish)} ${date.year}',
     );
-    final weekday = ZikrFormatters.weekdayShortBn(date.weekday);
+    final weekday = ZikrFormatters.weekdayShort(
+      date.weekday,
+      english: controller.isEnglish,
+    );
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -524,7 +526,7 @@ class _SelectedHeatmapDayPanel extends StatelessWidget {
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
-                              'আজ',
+                              controller.tr.todayShort,
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
@@ -538,8 +540,11 @@ class _SelectedHeatmapDayPanel extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       total > 0
-                          ? 'মোট: ${controller.fmtInt(total)} বার · ${controller.fmtInt(entries.length)}টি জিকির'
-                          : 'এই তারিখে কোনো জিকিরের হিসাব নেই',
+                          ? controller.tr.selectedDayStats(
+                              controller.fmtInt(total),
+                              controller.fmtInt(entries.length),
+                            )
+                          : controller.tr.noLogsOnDate,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -567,24 +572,30 @@ class _SelectedHeatmapDayPanel extends StatelessWidget {
                     ),
                   ),
                   icon: const Icon(Icons.edit_outlined, size: 15),
-                  label: const Text(
-                    'এডিট',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  label: Text(
+                    controller.tr.editTooltip,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 4),
                 IconButton(
-                  tooltip: 'নির্বাচিত দিনের হিসাব মুছুন',
+                  tooltip: controller.tr.deleteSelectedDayTooltip,
                   onPressed: () async {
                     final dateShort = controller.fmtDigits(
                       '${date.day}/${date.month}/${date.year}',
                     );
                     final ok = await showZikrConfirmDialog(
                       context,
-                      title: 'এই দিনের হিসাব মুছবেন?',
-                      message:
-                          '$dateShort তারিখের মোট ${controller.fmtInt(total)} বারের হিসাব মুছে যাবে।',
-                      confirmLabel: 'হ্যাঁ, মুছুন',
+                      title: controller.tr.deleteDayTitle,
+                      message: controller.tr.deleteDayMsg(
+                        dateShort,
+                        controller.fmtInt(total),
+                      ),
+                      cancelLabel: controller.tr.cancelDefaultBtn,
+                      confirmLabel: controller.tr.confirmDeleteBtn,
                     );
                     if (ok) {
                       await controller.deleteDayLogs(date);
@@ -622,9 +633,12 @@ class _SelectedHeatmapDayPanel extends StatelessWidget {
                     ),
                   ),
                   icon: const Icon(Icons.add_rounded, size: 15),
-                  label: const Text(
-                    'যোগ করুন',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  label: Text(
+                    controller.tr.addBtn,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
             ],
@@ -646,7 +660,7 @@ class _SelectedHeatmapDayPanel extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      '${item.zikr.titleBn}: ${controller.fmtInt(item.count)}',
+                      '${controller.zikrTitle(item.zikr)}: ${controller.fmtInt(item.count)}',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -665,7 +679,9 @@ class _SelectedHeatmapDayPanel extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      '+${controller.fmtInt(entries.length - 3)}টি',
+                      controller.tr.moreItemsChip(
+                        controller.fmtInt(entries.length - 3),
+                      ),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,

@@ -56,6 +56,7 @@ class TasbihBeadLane extends StatefulWidget {
     required this.slideDir,
     required this.onCountIncrement,
     this.contextKey,
+    this.semanticsLabel = 'তাসবিহ দানা কাউন্টার',
     this.isFocus = false,
     this.width,
     this.height,
@@ -66,6 +67,7 @@ class TasbihBeadLane extends StatefulWidget {
   final TasbihSlideDir slideDir;
   final VoidCallback onCountIncrement;
   final Object? contextKey;
+  final String semanticsLabel;
   final bool isFocus;
   final double? width;
   final double? height;
@@ -301,7 +303,7 @@ class _TasbihBeadLaneState extends State<TasbihBeadLane>
 
     return Semantics(
       button: true,
-      label: 'তাসবিহ দানা কাউন্টার',
+      label: widget.semanticsLabel,
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: _onPointerDown,

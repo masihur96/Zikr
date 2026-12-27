@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/default_zikrs.dart';
+import '../l10n/app_strings.dart';
 import '../models/zikr_models.dart';
 import '../state/zikr_controller.dart';
 import '../theme/app_theme.dart';
@@ -166,14 +167,17 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
 
         bool matchesZikr(ZikrItem z) {
           if (q.isEmpty) return true;
-          return z.titleBn.toLowerCase().contains(q) ||
+          return ctrl.zikrTitle(z).toLowerCase().contains(q) ||
+              ctrl.zikrMeaning(z).toLowerCase().contains(q) ||
+              z.titleBn.toLowerCase().contains(q) ||
               z.meaningBn.toLowerCase().contains(q) ||
               z.arabic.contains(q);
         }
 
         final combos = ctrl.allCombos.where((c) {
           if (q.isEmpty) return true;
-          return c.titleBn.toLowerCase().contains(q);
+          return ctrl.comboTitle(c).toLowerCase().contains(q) ||
+              c.titleBn.toLowerCase().contains(q);
         }).toList();
 
         final allFavorites = ctrl.favoriteZikrs;
@@ -191,7 +195,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
               child: Column(
                 children: [
                   _SheetHeader(
-                    title: 'জিকির বাছাই করুন',
+                    title: ctrl.tr.selectZikrTitle,
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -210,9 +214,9 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          child: const Text(
-                            'সাজান',
-                            style: TextStyle(
+                          child: Text(
+                            ctrl.tr.arrangeShortBtn,
+                            style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -234,9 +238,9 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          child: const Text(
-                            '+ নতুন',
-                            style: TextStyle(
+                          child: Text(
+                            ctrl.tr.addShortBtn,
+                            style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
                             ),
@@ -249,7 +253,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                   TextField(
                     onChanged: (v) => setState(() => _query = v),
                     decoration: InputDecoration(
-                      hintText: 'জিকির বা অর্থ লিখুন...',
+                      hintText: ctrl.tr.searchZikrHint,
                       prefixIcon: Icon(
                         Icons.search_rounded,
                         size: 20,
@@ -268,12 +272,13 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                     child: Row(
                       children: [
                         _PickerFilterTab(
-                          label: 'সব জিকির',
+                          label: ctrl.tr.allZikrsTab,
                           selected: !_favoritesOnly,
                           onTap: () => setState(() => _favoritesOnly = false),
                         ),
                         _PickerFilterTab(
-                          label: 'Favourite (${ctrl.fmtInt(allFavorites.length)})',
+                          label: ctrl.tr
+                              .favouriteTab(ctrl.fmtInt(allFavorites.length)),
                           selected: _favoritesOnly,
                           onTap: () => setState(() => _favoritesOnly = true),
                         ),
@@ -294,8 +299,8 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                                   ),
                                   child: Text(
                                     allFavorites.isEmpty
-                                        ? 'এখনো কোনো পছন্দের জিকির পিন করা হয়নি।\nতারকা (★) বাটনে ট্যাপ করে পিন করুন।'
-                                        : 'কোনো Favourite জিকির পাওয়া যায়নি',
+                                        ? ctrl.tr.noPinnedFavoritesMsg
+                                        : ctrl.tr.noMatchingFavorites,
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       fontSize: 13.5,
@@ -307,6 +312,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                               else
                                 for (final z in filteredFavorites)
                                   _PickerZikrTile(
+                                    controller: ctrl,
                                     zikr: z,
                                     targetText: ctrl
                                         .fmtInt(ctrl.getTargetForZikr(z.key)),
@@ -334,7 +340,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                                       ),
                                       const SizedBox(width: 5),
                                       Text(
-                                        'পছন্দের জিকির (Pinned)',
+                                        ctrl.tr.pinnedFavoritesHeader,
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w700,
@@ -346,6 +352,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                                 ),
                                 for (final z in filteredFavorites)
                                   _PickerZikrTile(
+                                    controller: ctrl,
                                     zikr: z,
                                     targetText: ctrl
                                         .fmtInt(ctrl.getTargetForZikr(z.key)),
@@ -365,7 +372,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 8),
                                   child: Text(
-                                    'জিকির সেট (পরপর পড়া)',
+                                    ctrl.tr.setsSectionHeader,
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w700,
@@ -389,7 +396,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: Text(
-                                  'সবার জন্য সাধারণ জিকির',
+                                  ctrl.tr.commonZikrsHeader,
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
@@ -403,7 +410,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                                       const EdgeInsets.symmetric(vertical: 28),
                                   child: Center(
                                     child: Text(
-                                      'কোনো জিকির পাওয়া যায়নি',
+                                      ctrl.tr.noZikrFound,
                                       style: TextStyle(
                                         fontSize: 13.5,
                                         color: colors.textMuted,
@@ -414,6 +421,7 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                               else
                                 for (final z in zikrs)
                                   _PickerZikrTile(
+                                    controller: ctrl,
                                     zikr: z,
                                     targetText: ctrl
                                         .fmtInt(ctrl.getTargetForZikr(z.key)),
@@ -498,7 +506,7 @@ class _PickerComboTile extends StatelessWidget {
     final colors = context.zikrColors;
     final stepsSummary = combo.steps
         .map((s) =>
-            '${controller.getZikrByKey(s.zikrKey).titleBn} (${controller.fmtInt(s.target)})')
+            '${controller.zikrTitle(controller.getZikrByKey(s.zikrKey))} (${controller.fmtInt(s.target)})')
         .join(' · ');
 
     return Padding(
@@ -521,7 +529,7 @@ class _PickerComboTile extends StatelessWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              combo.titleBn,
+                              controller.comboTitle(combo),
                               style: TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
@@ -544,7 +552,10 @@ class _PickerComboTile extends StatelessWidget {
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
-                              'সেট · ${controller.fmtInt(combo.totalTarget)}',
+                              controller.tr.setLabelBadge(
+                                controller.comboTitle(combo),
+                                controller.fmtInt(combo.totalTarget),
+                              ),
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -588,6 +599,7 @@ class _PickerComboTile extends StatelessWidget {
 
 class _PickerZikrTile extends StatelessWidget {
   const _PickerZikrTile({
+    required this.controller,
     required this.zikr,
     required this.targetText,
     required this.isSelected,
@@ -596,6 +608,7 @@ class _PickerZikrTile extends StatelessWidget {
     required this.onTap,
   });
 
+  final ZikrController controller;
   final ZikrItem zikr;
   final String targetText;
   final bool isSelected;
@@ -606,6 +619,8 @@ class _PickerZikrTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.zikrColors;
+    final title = controller.zikrTitle(zikr);
+    final meaning = controller.zikrMeaning(zikr);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -623,17 +638,17 @@ class _PickerZikrTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        zikr.titleBn,
+                        title,
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w700,
                           color: isSelected ? colors.accentText : colors.text,
                         ),
                       ),
-                      if (zikr.meaningBn.trim().isNotEmpty) ...[
+                      if (meaning.trim().isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
-                          zikr.meaningBn,
+                          meaning,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -670,8 +685,8 @@ class _PickerZikrTile extends StatelessWidget {
                 ),
                 IconButton(
                   tooltip: isFavorite
-                      ? 'Favourite থেকে সরান'
-                      : 'Favourite পিন করুন',
+                      ? controller.tr.unpinFavoriteTooltip
+                      : controller.tr.pinFavoriteTooltip,
                   onPressed: onToggleFavorite,
                   constraints: const BoxConstraints(
                     minWidth: 34,
@@ -734,7 +749,7 @@ class _ArrangeZikrSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _SheetHeader(
-                    title: 'জিকির লিস্ট সাজান',
+                    title: controller.tr.arrangeZikrTitle,
                     trailing: TextButton(
                       onPressed: () {
                         Navigator.of(context).pop();
@@ -750,9 +765,9 @@ class _ArrangeZikrSheet extends StatelessWidget {
                         minimumSize: Size.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      child: const Text(
-                        '+ নতুন',
-                        style: TextStyle(
+                      child: Text(
+                        controller.tr.addShortBtn,
+                        style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
                         ),
@@ -761,7 +776,7 @@ class _ArrangeZikrSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '⠿ ধরে ড্র্যাগ করে জিকিরের ক্রম সাজান',
+                    controller.tr.dragHintText,
                     style: TextStyle(fontSize: 12.5, color: colors.textMuted),
                   ),
                   const SizedBox(height: 10),
@@ -804,7 +819,7 @@ class _ArrangeZikrSheet extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      z.titleBn,
+                                      controller.zikrTitle(z),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -816,8 +831,12 @@ class _ArrangeZikrSheet extends StatelessWidget {
                                     const SizedBox(height: 2),
                                     Text(
                                       z.isBuiltin
-                                          ? 'আগের জিকির · লেখা লকড'
-                                          : 'নিজের জিকির · টার্গেট ${controller.fmtInt(z.defaultTarget)}',
+                                          ? controller.tr.builtinLockedLabel
+                                          : controller.tr.customTargetLabel(
+                                              controller.fmtInt(
+                                                z.defaultTarget,
+                                              ),
+                                            ),
                                       style: TextStyle(
                                         fontSize: 11.5,
                                         color: colors.textSubtle,
@@ -828,8 +847,8 @@ class _ArrangeZikrSheet extends StatelessWidget {
                               ),
                               IconButton(
                                 tooltip: controller.isFavoriteZikr(z.key)
-                                    ? 'Favourite থেকে সরান'
-                                    : 'Favourite পিন করুন',
+                                    ? controller.tr.unpinFavoriteTooltip
+                                    : controller.tr.pinFavoriteTooltip,
                                 onPressed: () =>
                                     controller.toggleFavoriteZikr(z.key),
                                 icon: Icon(
@@ -844,7 +863,7 @@ class _ArrangeZikrSheet extends StatelessWidget {
                               ),
                               if (!z.isBuiltin)
                                 IconButton(
-                                  tooltip: 'এডিট',
+                                  tooltip: controller.tr.editTooltip,
                                   onPressed: () {
                                     Navigator.of(context).pop();
                                     showCustomZikrFormSheet(
@@ -861,38 +880,50 @@ class _ArrangeZikrSheet extends StatelessWidget {
                                 ),
                               IconButton(
                                 tooltip: z.isBuiltin
-                                    ? 'তালিকা থেকে সরান'
-                                    : 'মুছুন',
+                                    ? (controller.isEnglish
+                                        ? 'Hide from list'
+                                        : 'তালিকা থেকে সরান')
+                                    : controller.tr.deleteBtn,
                                 onPressed: () async {
                                   if (z.isBuiltin) {
                                     await controller.hideBuiltinZikr(z.key);
                                   } else {
                                     final impact = controller
                                         .impactedCombosForCustomZikr(z.key);
+                                    final title = controller.zikrTitle(z);
                                     final buffer = StringBuffer(
-                                      '"${z.titleBn}" আপনার লিস্ট থেকে মুছে যাবে। তবে আগের হিসাব থেকে যাবে।',
+                                      controller.isEnglish
+                                          ? '"$title" will be deleted from your list. Existing logs will stay.'
+                                          : '"$title" আপনার লিস্ট থেকে মুছে যাবে। তবে আগের হিসাব থেকে যাবে।',
                                     );
                                     if (impact.modified.isNotEmpty) {
                                       final names = impact.modified
-                                          .map((c) => '"${c.titleBn}"')
+                                          .map((c) => '"${controller.comboTitle(c)}"')
                                           .join(', ');
                                       buffer.write(
-                                        '\n\nসংশ্লিষ্ট জিকির সেট ($names) থেকেও এই জিকিরটি বাদ যাবে।',
+                                        controller.isEnglish
+                                            ? '\n\nIt will also be removed from these sets: $names.'
+                                            : '\n\nসংশ্লিষ্ট জিকির সেট ($names) থেকেও এই জিকিরটি বাদ যাবে।',
                                       );
                                     }
                                     if (impact.removed.isNotEmpty) {
                                       final names = impact.removed
-                                          .map((c) => '"${c.titleBn}"')
+                                          .map((c) => '"${controller.comboTitle(c)}"')
                                           .join(', ');
                                       buffer.write(
-                                        '\n\nকমপক্ষে ২টি ধাপ না থাকায় জিকির সেট ($names) সম্পূর্ণ মুছে যাবে।',
+                                        controller.isEnglish
+                                            ? '\n\nThese sets will be deleted completely since fewer than 2 steps will remain: $names.'
+                                            : '\n\nকমপক্ষে ২টি ধাপ না থাকায় জিকির সেট ($names) সম্পূর্ণ মুছে যাবে।',
                                       );
                                     }
                                     final ok = await showZikrConfirmDialog(
                                       context,
-                                      title: 'জিকির মুছবেন?',
+                                      title: controller.isEnglish
+                                          ? 'Delete Zikr?'
+                                          : 'জিকির মুছবেন?',
                                       message: buffer.toString(),
-                                      confirmLabel: 'হ্যাঁ, মুছুন',
+                                      cancelLabel: controller.tr.cancelDefaultBtn,
+                                      confirmLabel: controller.tr.confirmDeleteBtn,
                                     );
                                     if (ok) {
                                       await controller.deleteCustomZikr(z.key);
@@ -917,7 +948,9 @@ class _ArrangeZikrSheet extends StatelessWidget {
                   if (hidden.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Text(
-                      'তালিকা থেকে সরানো জিকির (${controller.fmtInt(hidden.length)})',
+                      controller.tr.hiddenZikrsTitle(
+                        controller.fmtInt(hidden.length),
+                      ),
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -937,7 +970,7 @@ class _ArrangeZikrSheet extends StatelessWidget {
                             backgroundColor: colors.surface,
                             side: BorderSide(color: colors.border),
                             label: Text(
-                              '+ ${h.titleBn}',
+                              '+ ${controller.zikrTitle(h)}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: colors.text,
@@ -1025,7 +1058,7 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
   Future<void> _submit() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
-      setState(() => _errorText = 'জিকিরের নাম লিখুন');
+      setState(() => _errorText = widget.controller.tr.enterZikrNameError);
       return;
     }
     final target = (ZikrFormatters.parseInt(_targetCtrl.text) ?? 100)
@@ -1058,6 +1091,7 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final isEdit = widget.existing != null;
 
+    final ctrl = widget.controller;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 14, 16, 16 + bottomInset),
       child: SingleChildScrollView(
@@ -1066,11 +1100,13 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             _SheetHeader(
-              title: isEdit ? 'কাস্টম জিকির এডিট করুন' : 'নতুন কাস্টম জিকির',
+              title: isEdit
+                  ? ctrl.tr.customZikrEditTitle
+                  : ctrl.tr.customZikrNewTitle,
             ),
             const SizedBox(height: 14),
             Text(
-              'জিকিরের নাম *',
+              ctrl.tr.zikrNameRequired,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1080,11 +1116,11 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
             const SizedBox(height: 6),
             TextField(
               controller: _nameCtrl,
-              decoration: const InputDecoration(hintText: 'যেমন: সুবহানাল্লাহ'),
+              decoration: InputDecoration(hintText: ctrl.tr.zikrNameHint),
             ),
             const SizedBox(height: 12),
             Text(
-              'আরবি (ঐচ্ছিক)',
+              ctrl.tr.arabicOptional,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1100,7 +1136,7 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
             ),
             const SizedBox(height: 12),
             Text(
-              'অর্থ (ঐচ্ছিক)',
+              ctrl.tr.meaningOptional,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1110,11 +1146,11 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
             const SizedBox(height: 6),
             TextField(
               controller: _meaningCtrl,
-              decoration: const InputDecoration(hintText: 'বাংলা অর্থ লিখুন'),
+              decoration: InputDecoration(hintText: ctrl.tr.meaningHint),
             ),
             const SizedBox(height: 12),
             Text(
-              'ফজিলত (ঐচ্ছিক)',
+              ctrl.tr.virtueOptional,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1124,11 +1160,11 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
             const SizedBox(height: 6),
             TextField(
               controller: _virtueCtrl,
-              decoration: const InputDecoration(hintText: 'ফজিলত লিখুন'),
+              decoration: InputDecoration(hintText: ctrl.tr.virtueHint),
             ),
             const SizedBox(height: 12),
             Text(
-              'ডিফল্ট টার্গেট',
+              ctrl.tr.defaultTargetLabel,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -1141,11 +1177,11 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
               keyboardType: TextInputType.number,
               inputFormatters: [
                 ZikrDigitInputFormatter(
-                  useBengaliDigits: widget.controller.useBengaliDigits,
+                  useBengaliDigits: ctrl.useBengaliDigits,
                 ),
               ],
               decoration: InputDecoration(
-                hintText: widget.controller.fmtInt(100),
+                hintText: ctrl.fmtInt(100),
               ),
             ),
             if (_errorText != null) ...[
@@ -1170,9 +1206,12 @@ class _CustomZikrFormSheetState extends State<_CustomZikrFormSheet> {
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
-              child: const Text(
-                'সেভ করুন',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              child: Text(
+                ctrl.tr.saveBtn,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
@@ -1215,7 +1254,7 @@ class _CombosListSheet extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _SheetHeader(
-                title: 'জিকির সেট (পরপর পড়া)',
+                title: controller.tr.combosRowTitle,
                 trailing: TextButton(
                   onPressed: () {
                     Navigator.of(context).pop();
@@ -1231,9 +1270,9 @@ class _CombosListSheet extends StatelessWidget {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
-                    '+ নতুন সেট',
-                    style: TextStyle(
+                  child: Text(
+                    controller.tr.comboNewTitle,
+                    style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
                     ),
@@ -1251,7 +1290,7 @@ class _CombosListSheet extends StatelessWidget {
                     final isActive = controller.activeComboKey == c.key;
                     final summary = c.steps
                         .map((s) =>
-                            '${controller.getZikrByKey(s.zikrKey).titleBn} (${controller.fmtInt(s.target)})')
+                            '${controller.zikrTitle(controller.getZikrByKey(s.zikrKey))} (${controller.fmtInt(s.target)})')
                         .join(' → ');
 
                     return Material(
@@ -1278,7 +1317,7 @@ class _CombosListSheet extends StatelessWidget {
                                       children: [
                                         Flexible(
                                           child: Text(
-                                            c.titleBn,
+                                            controller.comboTitle(c),
                                             style: TextStyle(
                                               fontSize: 14.5,
                                               fontWeight: FontWeight.w700,
@@ -1304,7 +1343,9 @@ class _CombosListSheet extends StatelessWidget {
                                           ),
                                           child: Text(
                                             c.isBuiltin
-                                                ? 'ডিফল্ট · ${controller.fmtInt(c.totalTarget)}'
+                                                ? (controller.isEnglish
+                                                    ? 'Default · ${controller.fmtInt(c.totalTarget)}'
+                                                    : 'ডিফল্ট · ${controller.fmtInt(c.totalTarget)}')
                                                 : controller
                                                     .fmtInt(c.totalTarget),
                                             style: TextStyle(
@@ -1334,7 +1375,7 @@ class _CombosListSheet extends StatelessWidget {
                               ),
                               if (!c.isBuiltin) ...[
                                 IconButton(
-                                  tooltip: 'সেট এডিট',
+                                  tooltip: controller.tr.editSetBtn,
                                   onPressed: () {
                                     Navigator.of(context).pop();
                                     showCustomComboFormSheet(
@@ -1352,14 +1393,20 @@ class _CombosListSheet extends StatelessWidget {
                                   ),
                                 ),
                                 IconButton(
-                                  tooltip: 'সেট মুছুন',
+                                  tooltip: controller.tr.deleteBtn,
                                   onPressed: () async {
                                     final ok = await showZikrConfirmDialog(
                                       context,
-                                      title: 'জিকির সেট মুছবেন?',
-                                      message:
-                                          '"${c.titleBn}" সেটটি মুছে যাবে। তবে আগের জিকিরের হিসাব থেকে যাবে।',
-                                      confirmLabel: 'হ্যাঁ, মুছুন',
+                                      title: controller.isEnglish
+                                          ? 'Delete Zikr set?'
+                                          : 'জিকির সেট মুছবেন?',
+                                      message: controller.isEnglish
+                                          ? '"${controller.comboTitle(c)}" will be deleted. Past logs will remain.'
+                                          : '"${c.titleBn}" সেটটি মুছে যাবে। তবে আগের জিকিরের হিসাব থেকে যাবে।',
+                                      cancelLabel:
+                                          controller.tr.cancelDefaultBtn,
+                                      confirmLabel:
+                                          controller.tr.confirmDeleteBtn,
                                     );
                                     if (ok) {
                                       await controller.deleteCustomCombo(c.key);
@@ -1478,7 +1525,11 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
 
   void _addStep() {
     if (_steps.length >= 20) {
-      setState(() => _errorText = 'সর্বোচ্চ ২০টি ধাপ যোগ করা যাবে');
+      setState(
+        () => _errorText = widget.controller.isEnglish
+            ? 'Maximum 20 steps allowed'
+            : 'সর্বোচ্চ ২০টি ধাপ যোগ করা যাবে',
+      );
       return;
     }
     final target =
@@ -1492,11 +1543,19 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
-      setState(() => _errorText = 'সেটের নাম লিখুন');
+      setState(
+        () => _errorText = widget.controller.isEnglish
+            ? 'Enter a set name'
+            : 'সেটের নাম লিখুন',
+      );
       return;
     }
     if (_steps.length < 2) {
-      setState(() => _errorText = 'কমপক্ষে ২টি জিকির যোগ করুন');
+      setState(
+        () => _errorText = widget.controller.isEnglish
+            ? 'Add at least 2 Zikrs'
+            : 'কমপক্ষে ২টি জিকির যোগ করুন',
+      );
       return;
     }
     final steps = _steps.map((r) => r.toStep()).toList();
@@ -1518,6 +1577,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final zikrs = widget.controller.activeZikrs;
 
+    final ctrl = widget.controller;
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.85,
@@ -1531,12 +1591,12 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
             children: [
               _SheetHeader(
                 title: widget.existing != null
-                    ? 'জিকির সেট এডিট করুন'
-                    : 'নতুন জিকির সেট তৈরি করুন',
+                    ? ctrl.tr.comboEditTitle
+                    : ctrl.tr.comboCreateTitle,
               ),
               const SizedBox(height: 12),
               Text(
-                'সেটের নাম',
+                ctrl.tr.comboNameLabel,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -1546,12 +1606,11 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
               const SizedBox(height: 6),
               TextField(
                 controller: _nameCtrl,
-                decoration:
-                    const InputDecoration(hintText: 'যেমন: সকালের তাসবিহ'),
+                decoration: InputDecoration(hintText: ctrl.tr.comboNameHint),
               ),
               const SizedBox(height: 14),
               Text(
-                'ধাপসমূহ (⠿ ধরে সাজান)',
+                ctrl.tr.comboStepsLabel,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -1563,7 +1622,9 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
-                    'কমপক্ষে ২টি জিকির যোগ করুন।',
+                    ctrl.isEnglish
+                        ? 'Add at least 2 Zikrs.'
+                        : 'কমপক্ষে ২টি জিকির যোগ করুন।',
                     style: TextStyle(fontSize: 13, color: colors.textMuted),
                   ),
                 )
@@ -1614,7 +1675,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  zikr.titleBn,
+                                  ctrl.zikrTitle(zikr),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -1624,7 +1685,9 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                                   ),
                                 ),
                                 Text(
-                                  'ধাপ ${widget.controller.fmtInt(index + 1)}',
+                                  ctrl.tr.stepIndexLabel(
+                                    ctrl.fmtInt(index + 1),
+                                  ),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: colors.textSubtle,
@@ -1661,7 +1724,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                             ),
                           ),
                           IconButton(
-                            tooltip: 'ধাপ সরান',
+                            tooltip: ctrl.isEnglish ? 'Remove step' : 'ধাপ সরান',
                             onPressed: () {
                               setState(() {
                                 final removed = _steps.removeAt(index);
@@ -1681,7 +1744,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                 ),
               const SizedBox(height: 10),
               Text(
-                'নতুন ধাপ যোগ করুন',
+                ctrl.tr.addNewStepLabel,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -1699,7 +1762,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                       (z) => DropdownMenuItem<String>(
                         value: z.key,
                         child: Text(
-                          z.titleBn,
+                          ctrl.zikrTitle(z),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -1720,12 +1783,13 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                       keyboardType: TextInputType.number,
                       inputFormatters: [
                         ZikrDigitInputFormatter(
-                          useBengaliDigits: widget.controller.useBengaliDigits,
+                          useBengaliDigits: ctrl.useBengaliDigits,
                         ),
                       ],
                       decoration: InputDecoration(
-                        hintText:
-                            'টার্গেট (${widget.controller.fmtInt(33)})',
+                        hintText: ctrl.isEnglish
+                            ? 'Target (${ctrl.fmtInt(33)})'
+                            : 'টার্গেট (${ctrl.fmtInt(33)})',
                       ),
                     ),
                   ),
@@ -1743,9 +1807,9 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    child: const Text(
-                      '+ ধাপ যোগ',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                    child: Text(
+                      ctrl.tr.addStepBtn,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ],
@@ -1772,9 +1836,12 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
-                child: const Text(
-                  'সেভ করুন',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                child: Text(
+                  ctrl.tr.saveBtn,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -1839,13 +1906,14 @@ class _TargetSheetState extends State<_TargetSheet> {
     const presets = [7, 33, 100, 1000];
     final current = widget.controller.currentTarget;
 
+    final ctrl = widget.controller;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 14, 16, 20 + bottomInset),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _SheetHeader(title: 'আজকের টার্গেট'),
+          _SheetHeader(title: ctrl.tr.todayTargetTitle),
           const SizedBox(height: 14),
           Row(
             children: presets.map((p) {
@@ -1867,7 +1935,7 @@ class _TargetSheetState extends State<_TargetSheet> {
                       ),
                       child: Center(
                         child: Text(
-                          widget.controller.fmtInt(p),
+                          ctrl.fmtInt(p),
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
@@ -1883,7 +1951,7 @@ class _TargetSheetState extends State<_TargetSheet> {
           ),
           const SizedBox(height: 14),
           Text(
-            'নিজের টার্গেট',
+            ctrl.tr.customTargetField,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -1896,11 +1964,13 @@ class _TargetSheetState extends State<_TargetSheet> {
             keyboardType: TextInputType.number,
             inputFormatters: [
               ZikrDigitInputFormatter(
-                useBengaliDigits: widget.controller.useBengaliDigits,
+                useBengaliDigits: ctrl.useBengaliDigits,
               ),
             ],
             decoration: InputDecoration(
-              hintText: widget.controller.fmtDigits('যেমন: 500'),
+              hintText: ctrl.isEnglish
+                  ? 'e.g. ${ctrl.fmtInt(500)}'
+                  : ctrl.fmtDigits('যেমন: 500'),
             ),
           ),
           const SizedBox(height: 14),
@@ -1919,9 +1989,9 @@ class _TargetSheetState extends State<_TargetSheet> {
                 borderRadius: BorderRadius.circular(14),
               ),
             ),
-            child: const Text(
-              'সেভ করুন',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            child: Text(
+              ctrl.tr.saveBtn,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -1970,16 +2040,17 @@ class _BulkAddSheetState extends State<_BulkAddSheet> {
     final colors = context.zikrColors;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
+    final ctrl = widget.controller;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 14, 16, 20 + bottomInset),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _SheetHeader(title: 'একসাথে যোগ করুন'),
+          _SheetHeader(title: ctrl.tr.bulkAddTitle),
           const SizedBox(height: 14),
           Text(
-            'কতবার যোগ করবেন?',
+            ctrl.tr.bulkAddPrompt,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -1993,11 +2064,13 @@ class _BulkAddSheetState extends State<_BulkAddSheet> {
             keyboardType: TextInputType.number,
             inputFormatters: [
               ZikrDigitInputFormatter(
-                useBengaliDigits: widget.controller.useBengaliDigits,
+                useBengaliDigits: ctrl.useBengaliDigits,
               ),
             ],
             decoration: InputDecoration(
-              hintText: widget.controller.fmtDigits('যেমন: 50 বা 100'),
+              hintText: ctrl.isEnglish
+                  ? 'e.g. 50 or 100'
+                  : ctrl.fmtDigits('যেমন: 50 বা 100'),
             ),
             onSubmitted: (_) => _submit(),
           ),
@@ -2012,9 +2085,9 @@ class _BulkAddSheetState extends State<_BulkAddSheet> {
                 borderRadius: BorderRadius.circular(14),
               ),
             ),
-            child: const Text(
-              'যোগ করুন',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            child: Text(
+              ctrl.tr.addBtn,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -2103,16 +2176,17 @@ class _PastDaySheetState extends State<_PastDaySheet> {
       '${_selectedDate.day}/${_selectedDate.month}/${_selectedDate.year}',
     );
 
+    final ctrl = widget.controller;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 14, 16, 20 + bottomInset),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const _SheetHeader(title: 'আগের দিনের হিসাব যোগ'),
+          _SheetHeader(title: ctrl.tr.pastDaySheetTitle),
           const SizedBox(height: 14),
           Text(
-            'তারিখ',
+            ctrl.tr.dateLabel,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -2149,7 +2223,7 @@ class _PastDaySheetState extends State<_PastDaySheet> {
           ),
           const SizedBox(height: 12),
           Text(
-            'জিকির',
+            ctrl.tr.zikrFieldLabel,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -2166,7 +2240,7 @@ class _PastDaySheetState extends State<_PastDaySheet> {
                 .map(
                   (z) => DropdownMenuItem<String>(
                     value: z.key,
-                    child: Text(z.titleBn, overflow: TextOverflow.ellipsis),
+                    child: Text(ctrl.zikrTitle(z), overflow: TextOverflow.ellipsis),
                   ),
                 )
                 .toList(),
@@ -2176,7 +2250,7 @@ class _PastDaySheetState extends State<_PastDaySheet> {
           ),
           const SizedBox(height: 12),
           Text(
-            'কতবার পড়েছেন?',
+            ctrl.tr.howManyRecited,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -2189,11 +2263,13 @@ class _PastDaySheetState extends State<_PastDaySheet> {
             keyboardType: TextInputType.number,
             inputFormatters: [
               ZikrDigitInputFormatter(
-                useBengaliDigits: widget.controller.useBengaliDigits,
+                useBengaliDigits: ctrl.useBengaliDigits,
               ),
             ],
             decoration: InputDecoration(
-              hintText: widget.controller.fmtDigits('যেমন: 100'),
+              hintText: ctrl.isEnglish
+                  ? 'e.g. 100'
+                  : ctrl.fmtDigits('যেমন: 100'),
             ),
             onSubmitted: (_) => _submit(),
           ),
@@ -2208,9 +2284,9 @@ class _PastDaySheetState extends State<_PastDaySheet> {
                 borderRadius: BorderRadius.circular(14),
               ),
             ),
-            child: const Text(
-              'যোগ করুন',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            child: Text(
+              ctrl.tr.addBtn,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -2276,7 +2352,10 @@ class _DayLogDetailSheet extends StatelessWidget {
         final dateLabel = controller.fmtDigits(
           '${date.day}/${date.month}/${date.year}',
         );
-        final weekday = ZikrFormatters.weekdayShortBn(date.weekday);
+        final weekday = ZikrFormatters.weekdayShort(
+          date.weekday,
+          english: controller.isEnglish,
+        );
 
         return DraggableScrollableSheet(
           expand: false,
@@ -2296,10 +2375,13 @@ class _DayLogDetailSheet extends StatelessWidget {
                             onPressed: () async {
                               final ok = await showZikrConfirmDialog(
                                 context,
-                                title: 'এই দিনের সব হিসাব মুছবেন?',
-                                message:
-                                    '$dateLabel তারিখের মোট ${controller.fmtInt(total)} বারের হিসাব মুছে যাবে।',
-                                confirmLabel: 'হ্যাঁ, মুছুন',
+                                title: controller.tr.clearAllDayTitle,
+                                message: controller.tr.deleteDayMsg(
+                                  dateLabel,
+                                  controller.fmtInt(total),
+                                ),
+                                cancelLabel: controller.tr.cancelDefaultBtn,
+                                confirmLabel: controller.tr.confirmDeleteBtn,
                               );
                               if (ok) {
                                 await controller.deleteDayLogs(date);
@@ -2318,9 +2400,9 @@ class _DayLogDetailSheet extends StatelessWidget {
                               minimumSize: Size.zero,
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            child: const Text(
-                              'সব মুছুন',
-                              style: TextStyle(
+                            child: Text(
+                              controller.tr.clearAllBtn,
+                              style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -2330,7 +2412,7 @@ class _DayLogDetailSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'মোট: ${controller.fmtInt(total)} বার',
+                    '${controller.tr.totalLabel}: ${controller.tr.timesCount(controller.fmtInt(total))}',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -2342,7 +2424,7 @@ class _DayLogDetailSheet extends StatelessWidget {
                     child: entries.isEmpty
                         ? Center(
                             child: Text(
-                              'এই তারিখে কোনো হিসাব নেই।',
+                              controller.tr.noLogsHere,
                               style: TextStyle(
                                 fontSize: 13.5,
                                 color: colors.textMuted,
@@ -2356,6 +2438,7 @@ class _DayLogDetailSheet extends StatelessWidget {
                                 const SizedBox(height: 8),
                             itemBuilder: (context, index) {
                               final item = entries[index];
+                              final itemTitle = controller.zikrTitle(item.zikr);
                               return Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -2373,7 +2456,7 @@ class _DayLogDetailSheet extends StatelessWidget {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            item.zikr.titleBn,
+                                            itemTitle,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
@@ -2384,7 +2467,9 @@ class _DayLogDetailSheet extends StatelessWidget {
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            '${controller.fmtInt(item.count)} বার',
+                                            controller.tr.timesCount(
+                                              controller.fmtInt(item.count),
+                                            ),
                                             style: TextStyle(
                                               fontSize: 12.5,
                                               fontWeight: FontWeight.w600,
@@ -2395,7 +2480,7 @@ class _DayLogDetailSheet extends StatelessWidget {
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: 'এডিট',
+                                      tooltip: controller.tr.editTooltip,
                                       onPressed: () => _editEntry(context, item),
                                       icon: Icon(
                                         Icons.edit_outlined,
@@ -2404,14 +2489,20 @@ class _DayLogDetailSheet extends StatelessWidget {
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: 'মুছুন',
+                                      tooltip: controller.tr.deleteBtn,
                                       onPressed: () async {
                                         final ok = await showZikrConfirmDialog(
                                           context,
-                                          title: 'হিসাব মুছবেন?',
-                                          message:
-                                              '"${item.zikr.titleBn}" (${controller.fmtInt(item.count)} বার) এই তারিখ থেকে মুছে যাবে।',
-                                          confirmLabel: 'হ্যাঁ, মুছুন',
+                                          title: controller.isEnglish
+                                              ? 'Delete entry?'
+                                              : 'হিসাব মুছবেন?',
+                                          message: controller.isEnglish
+                                              ? '"$itemTitle" (${controller.fmtInt(item.count)}) will be removed from this date.'
+                                              : '"$itemTitle" (${controller.fmtInt(item.count)} বার) এই তারিখ থেকে মুছে যাবে।',
+                                          cancelLabel:
+                                              controller.tr.cancelDefaultBtn,
+                                          confirmLabel:
+                                              controller.tr.confirmDeleteBtn,
                                         );
                                         if (ok) {
                                           await controller.deleteDayEntry(
@@ -2450,9 +2541,9 @@ class _DayLogDetailSheet extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    child: const Text(
-                      '+ এই দিনে জিকির যোগ করুন',
-                      style: TextStyle(
+                    child: Text(
+                      controller.tr.addZikrToDateBtn,
+                      style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2508,10 +2599,11 @@ class _EditDayEntryDialogState extends State<_EditDayEntryDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = context.zikrColors;
+    final ctrl = widget.controller;
     return AlertDialog(
       backgroundColor: colors.bg,
       title: Text(
-        widget.entry.zikr.titleBn,
+        ctrl.zikrTitle(widget.entry.zikr),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -2525,7 +2617,7 @@ class _EditDayEntryDialogState extends State<_EditDayEntryDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'সঠিক সংখ্যা লিখুন (মুছতে ${widget.controller.fmtInt(0)} দিন)',
+            ctrl.tr.editEntryHint(ctrl.fmtInt(0)),
             style: TextStyle(fontSize: 13, color: colors.textMuted),
           ),
           const SizedBox(height: 10),
@@ -2535,11 +2627,13 @@ class _EditDayEntryDialogState extends State<_EditDayEntryDialog> {
             keyboardType: TextInputType.number,
             inputFormatters: [
               ZikrDigitInputFormatter(
-                useBengaliDigits: widget.controller.useBengaliDigits,
+                useBengaliDigits: ctrl.useBengaliDigits,
               ),
             ],
             decoration: InputDecoration(
-              hintText: widget.controller.fmtDigits('যেমন: 100'),
+              hintText: ctrl.isEnglish
+                  ? 'e.g. 100'
+                  : ctrl.fmtDigits('যেমন: 100'),
             ),
             onSubmitted: (_) => _submit(),
           ),
@@ -2549,7 +2643,7 @@ class _EditDayEntryDialogState extends State<_EditDayEntryDialog> {
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: Text(
-            'বাতিল',
+            ctrl.tr.cancelBtn,
             style: TextStyle(
               color: colors.textMuted,
               fontWeight: FontWeight.w600,
@@ -2565,9 +2659,9 @@ class _EditDayEntryDialogState extends State<_EditDayEntryDialog> {
             ),
           ),
           onPressed: _submit,
-          child: const Text(
-            'সেভ করুন',
-            style: TextStyle(fontWeight: FontWeight.w700),
+          child: Text(
+            ctrl.tr.saveBtn,
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
       ],
@@ -2591,7 +2685,7 @@ Future<void> showComboCompletedModal(
     builder: (ctx) => AlertDialog(
       backgroundColor: colors.bg,
       title: Text(
-        '$comboTitle সম্পন্ন!',
+        controller.tr.comboDoneTitle(comboTitle),
         style: TextStyle(
           fontSize: 18,
           fontWeight: FontWeight.w700,
@@ -2599,14 +2693,14 @@ Future<void> showComboCompletedModal(
         ),
       ),
       content: Text(
-        'এখন কি অন্য কোনো জিকির করবেন?',
+        controller.tr.comboDoneMsg,
         style: TextStyle(fontSize: 14.5, color: colors.textMuted),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop(false),
           child: Text(
-            'না, আবার শুরু',
+            controller.tr.noRestartBtn,
             style: TextStyle(
               color: colors.textMuted,
               fontWeight: FontWeight.w600,
@@ -2622,9 +2716,9 @@ Future<void> showComboCompletedModal(
             ),
           ),
           onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text(
-            'হ্যাঁ, তালিকা দেখুন',
-            style: TextStyle(fontWeight: FontWeight.w700),
+          child: Text(
+            controller.tr.yesShowListBtn,
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
       ],
@@ -2638,7 +2732,15 @@ Future<void> showComboCompletedModal(
   }
 }
 
-Future<void> showAboutSheet(BuildContext context) {
+Future<void> showAboutSheet(
+  BuildContext context, {
+  bool isEnglish = false,
+}) {
+  final s = isEnglish ? AppStrings.en : AppStrings.bn;
+  final releases = isEnglish ? kChangelogReleasesEn : kChangelogReleases;
+  final versionText = isEnglish ? kAppVersionEn : kAppVersionBn;
+  final descText = isEnglish ? kAboutDescriptionEn : kAboutDescriptionBn;
+
   return _showMonochromeSheet(
     context,
     builder: (ctx) {
@@ -2653,7 +2755,7 @@ Future<void> showAboutSheet(BuildContext context) {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
             child: Column(
               children: [
-                const _SheetHeader(title: 'Zikr সম্পর্কে'),
+                _SheetHeader(title: s.aboutTitle),
                 const SizedBox(height: 12),
                 Expanded(
                   child: ListView(
@@ -2696,7 +2798,7 @@ Future<void> showAboutSheet(BuildContext context) {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              kAppVersionBn,
+                              versionText,
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
@@ -2705,7 +2807,7 @@ Future<void> showAboutSheet(BuildContext context) {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              kAboutDescriptionBn,
+                              descText,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13.5,
@@ -2715,7 +2817,9 @@ Future<void> showAboutSheet(BuildContext context) {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'ধন্যবাদ · Kazi Azim',
+                              isEnglish
+                                  ? 'Thanks · Kazi Azim'
+                                  : 'ধন্যবাদ · Kazi Azim',
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
@@ -2727,7 +2831,7 @@ Future<void> showAboutSheet(BuildContext context) {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'নতুন কী এসেছে',
+                        s.whatsNewTitle,
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -2735,7 +2839,7 @@ Future<void> showAboutSheet(BuildContext context) {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      for (final release in kChangelogReleases)
+                      for (final release in releases)
                         Container(
                           margin: const EdgeInsets.only(bottom: 10),
                           padding: const EdgeInsets.all(14),
@@ -2768,7 +2872,7 @@ Future<void> showAboutSheet(BuildContext context) {
                                         borderRadius: BorderRadius.circular(999),
                                       ),
                                       child: Text(
-                                        'নতুন',
+                                        s.newBadge,
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.w700,

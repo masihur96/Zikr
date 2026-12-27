@@ -4,13 +4,19 @@ import MediaPlayer
 import UIKit
 import UserNotifications
 import flutter_local_notifications
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private let volumeChannelName = "com.example.zikr/volume_counter"
   private let exportChannelName = "com.example.zikr/report_export"
+  private let homeWidgetChannelName = "com.example.zikr/home_widget"
+  private let widgetAppGroupId = "group.com.example.zikr.shared"
   private var volumeChannel: FlutterMethodChannel?
   private var exportChannel: FlutterMethodChannel?
+  private var homeWidgetChannel: FlutterMethodChannel?
   private var volumeCountingActive = false
   private var countOnVolumeDown = false
   private var volumeObservation: NSKeyValueObservation?
@@ -61,9 +67,26 @@ import flutter_local_notifications
         self?.handleExportCall(call: call, result: result)
       }
       self.exportChannel = exportCh
+
+      let widgetCh = FlutterMethodChannel(
+        name: homeWidgetChannelName,
+        binaryMessenger: controller.binaryMessenger
+      )
+      widgetCh.setMethodCallHandler { [weak self] call, result in
+        self?.handleHomeWidgetCall(call: call, result: result)
+      }
+      self.homeWidgetChannel = widgetCh
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  override func applicationDidBecomeActive(_ application: UIApplication) {
+    super.applicationDidBecomeActive(application)
+    let ud = UserDefaults(suiteName: widgetAppGroupId) ?? .standard
+    if let raw = ud.string(forKey: "pendingDeltas"), !raw.isEmpty, raw != "[]" {
+      homeWidgetChannel?.invokeMethod("onWidgetUpdated", arguments: nil)
+    }
   }
 
   override func applicationWillResignActive(_ application: UIApplication) {
@@ -195,6 +218,55 @@ import flutter_local_notifications
       DispatchQueue.main.async { [weak self] in
         self?.presentShareSheet(items: [text], result: result)
       }
+
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func handleHomeWidgetCall(call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let ud = UserDefaults(suiteName: widgetAppGroupId) ?? .standard
+    switch call.method {
+    case "updateWidgetState":
+      guard let args = call.arguments as? [String: Any] else {
+        result(FlutterError(code: "INVALID_ARGS", message: "Expected map arguments", details: nil))
+        return
+      }
+      ud.set(args["activeZikrKey"] as? String ?? "subhanallah", forKey: "activeZikrKey")
+      if let comboKey = args["activeComboKey"] as? String, !comboKey.isEmpty {
+        ud.set(comboKey, forKey: "activeComboKey")
+      } else {
+        ud.removeObject(forKey: "activeComboKey")
+      }
+      ud.set(args["activeTitle"] as? String ?? "সুবহানাল্লাহ", forKey: "activeTitle")
+      ud.set((args["activeCount"] as? NSNumber)?.intValue ?? 0, forKey: "activeCount")
+      ud.set((args["activeTarget"] as? NSNumber)?.intValue ?? 33, forKey: "activeTarget")
+      ud.set((args["todayTotal"] as? NSNumber)?.intValue ?? 0, forKey: "todayTotal")
+      ud.set(args["todayDateKey"] as? String ?? "", forKey: "todayDateKey")
+      ud.set((args["streakDays"] as? NSNumber)?.intValue ?? 0, forKey: "streakDays")
+      ud.set((args["streakIfTodayZero"] as? NSNumber)?.intValue ?? 0, forKey: "streakIfTodayZero")
+      ud.set(args["isDarkMode"] as? Bool ?? false, forKey: "isDarkMode")
+      ud.set(args["isOledMode"] as? Bool ?? false, forKey: "isOledMode")
+      ud.set(args["useBengaliDigits"] as? Bool ?? true, forKey: "useBengaliDigits")
+      ud.set(args["isEnglish"] as? Bool ?? false, forKey: "isEnglish")
+      ud.synchronize()
+      #if canImport(WidgetKit)
+      if #available(iOS 14.0, *) {
+        WidgetCenter.shared.reloadAllTimelines()
+      }
+      #endif
+      result(nil)
+
+    case "consumePendingIncrements":
+      guard let raw = ud.string(forKey: "pendingDeltas"),
+            let data = raw.data(using: .utf8),
+            let decoded = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+        result([])
+        return
+      }
+      ud.removeObject(forKey: "pendingDeltas")
+      ud.synchronize()
+      result(decoded)
 
     default:
       result(FlutterMethodNotImplemented)

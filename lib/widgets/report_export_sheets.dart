@@ -71,7 +71,11 @@ class _CsvExportSheetState extends State<_CsvExportSheet> {
 
   Future<void> _copyCsv(String csv) async {
     await Clipboard.setData(ClipboardData(text: csv));
-    widget.controller.showToast('CSV টেক্সট কপি করা হয়েছে');
+    widget.controller.showToast(
+      widget.controller.isEnglish
+          ? 'CSV text copied'
+          : 'CSV টেক্সট কপি করা হয়েছে',
+    );
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -118,7 +122,7 @@ class _CsvExportSheetState extends State<_CsvExportSheet> {
             children: [
               Expanded(
                 child: Text(
-                  'CSV এক্সপোর্ট',
+                  ctrl.tr.csvExportTitle,
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -148,7 +152,7 @@ class _CsvExportSheetState extends State<_CsvExportSheet> {
                     onTap: () => setState(() => _allTimeScope = false),
                   ),
                   _ScopeChip(
-                    label: 'সব সময়',
+                    label: ctrl.tr.allTimeTab,
                     selected: _allTimeScope,
                     onTap: () => setState(() => _allTimeScope = true),
                   ),
@@ -165,8 +169,12 @@ class _CsvExportSheetState extends State<_CsvExportSheet> {
             ),
             child: Text(
               stats.entries == 0
-                  ? 'নির্বাচিত সময়ে এক্সপোর্ট করার মতো কোনো হিসাব নেই।'
-                  : '${ctrl.fmtInt(stats.days)} দিন · ${ctrl.fmtInt(stats.entries)}টি এন্ট্রি · মোট ${ctrl.fmtInt(stats.total)} বার',
+                  ? ctrl.tr.noCsvData
+                  : ctrl.tr.csvStatsLine(
+                      ctrl.fmtInt(stats.days),
+                      ctrl.fmtInt(stats.entries),
+                      ctrl.fmtInt(stats.total),
+                    ),
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
@@ -186,7 +194,7 @@ class _CsvExportSheetState extends State<_CsvExportSheet> {
             child: SingleChildScrollView(
               child: Text(
                 allLines.length > 10
-                    ? '$previewLines\n... (+${ctrl.fmtInt(allLines.length - 10)} সারি)'
+                    ? '$previewLines\n${ctrl.tr.moreRowsLabel(ctrl.fmtInt(allLines.length - 10))}'
                     : previewLines,
                 style: TextStyle(
                   fontFamily: 'monospace',
@@ -209,9 +217,9 @@ class _CsvExportSheetState extends State<_CsvExportSheet> {
               ),
             ),
             icon: const Icon(Icons.ios_share_rounded, size: 18),
-            label: const Text(
-              'CSV ফাইল শেয়ার করুন',
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+            label: Text(
+              ctrl.tr.shareCsvBtn,
+              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
             ),
           ),
           const SizedBox(height: 8),
@@ -229,9 +237,12 @@ class _CsvExportSheetState extends State<_CsvExportSheet> {
                     ),
                   ),
                   icon: const Icon(Icons.save_alt_rounded, size: 17),
-                  label: const Text(
-                    'ফাইল সেভ',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  label: Text(
+                    ctrl.tr.saveFileBtn,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -249,9 +260,12 @@ class _CsvExportSheetState extends State<_CsvExportSheet> {
                     ),
                   ),
                   icon: const Icon(Icons.copy_rounded, size: 17),
-                  label: const Text(
-                    'CSV কপি',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  label: Text(
+                    ctrl.tr.copyCsvBtn,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -320,7 +334,11 @@ class _SummaryCardSheetState extends State<_SummaryCardSheet> {
     try {
       final bytes = await _capturePngBytes();
       if (bytes == null) {
-        widget.controller.showToast('কার্ড ছবি তৈরি করা যায়নি');
+        widget.controller.showToast(
+          widget.controller.isEnglish
+              ? 'Unable to render card image'
+              : 'কার্ড ছবি তৈরি করা যায়নি',
+        );
         return;
       }
       await widget.controller.saveSummaryCardImage(
@@ -349,7 +367,9 @@ class _SummaryCardSheetState extends State<_SummaryCardSheet> {
     final colors = context.zikrColors;
     final ctrl = widget.controller;
     final range = ctrl.reportRange;
-    final cardColors = _darkCard ? ZikrColors.dark : ZikrColors.light;
+    final cardColors = _darkCard
+        ? (ctrl.isOledMode ? ZikrColors.oled : ZikrColors.dark)
+        : ZikrColors.light;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
@@ -361,7 +381,7 @@ class _SummaryCardSheetState extends State<_SummaryCardSheet> {
             children: [
               Expanded(
                 child: Text(
-                  'শেয়ারযোগ্য সামারি কার্ড',
+                  ctrl.tr.summaryCardTitle,
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -386,12 +406,12 @@ class _SummaryCardSheetState extends State<_SummaryCardSheet> {
             child: Row(
               children: [
                 _ScopeChip(
-                  label: 'হালকা কার্ড',
+                  label: ctrl.tr.lightCardLabel,
                   selected: !_darkCard,
                   onTap: () => setState(() => _darkCard = false),
                 ),
                 _ScopeChip(
-                  label: 'গাঢ় কার্ড',
+                  label: ctrl.tr.darkCardLabel,
                   selected: _darkCard,
                   onTap: () => setState(() => _darkCard = true),
                 ),
@@ -422,9 +442,9 @@ class _SummaryCardSheetState extends State<_SummaryCardSheet> {
               ),
             ),
             icon: const Icon(Icons.share_rounded, size: 18),
-            label: const Text(
-              'কার্ড ছবি হিসেবে শেয়ার করুন',
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+            label: Text(
+              ctrl.tr.shareCardImageBtn,
+              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
             ),
           ),
           const SizedBox(height: 8),
@@ -442,9 +462,12 @@ class _SummaryCardSheetState extends State<_SummaryCardSheet> {
                     ),
                   ),
                   icon: const Icon(Icons.download_rounded, size: 17),
-                  label: const Text(
-                    'ছবি সেভ',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  label: Text(
+                    ctrl.tr.saveImageBtn,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -461,9 +484,12 @@ class _SummaryCardSheetState extends State<_SummaryCardSheet> {
                     ),
                   ),
                   icon: const Icon(Icons.notes_rounded, size: 17),
-                  label: const Text(
-                    'টেক্সট শেয়ার',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  label: Text(
+                    ctrl.tr.shareTextBtn,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -498,11 +524,13 @@ class ZikrSummaryCard extends StatelessWidget {
         .take(3)
         .toList();
 
+    final s = controller.tr;
     final isMonthly = range == ReportRange.thisMonth;
-    final thirdStatLabel = isMonthly ? 'সক্রিয় দিন' : 'সেরা দিন';
+    final thirdStatLabel =
+        isMonthly ? s.cardActiveDaysLabel : s.cardBestDayLabel;
     final thirdStatValue = isMonthly
         ? '${controller.fmtInt(controller.monthActiveDaysCount(controller.effectiveReportMonth))}/${controller.fmtInt(ZikrFormatters.daysInMonth(controller.effectiveReportMonth.year, controller.effectiveReportMonth.month))}'
-        : '${controller.fmtInt(controller.bestDayTotal)} বার';
+        : controller.tr.timesCount(controller.fmtInt(controller.bestDayTotal));
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -527,7 +555,7 @@ class ZikrSummaryCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  'জিকির · Zikr',
+                  s.cardBrandTag,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -550,7 +578,7 @@ class ZikrSummaryCard extends StatelessWidget {
 
           // Hero Total
           Text(
-            'মোট জিকির',
+            s.totalZikrKpi,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -559,7 +587,7 @@ class ZikrSummaryCard extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            '${controller.fmtInt(total)} বার',
+            s.timesCount(controller.fmtInt(total)),
             style: TextStyle(
               fontSize: 30,
               height: 1.15,
@@ -574,14 +602,14 @@ class ZikrSummaryCard extends StatelessWidget {
             children: [
               _CardMiniStat(
                 colors: c,
-                label: 'দৈনিক গড়',
-                value: '${controller.fmtAvg(avg)} বার',
+                label: s.cardAvgLabel,
+                value: s.avgUnit(controller.fmtAvg(avg)),
               ),
               const SizedBox(width: 8),
               _CardMiniStat(
                 colors: c,
-                label: 'টানা স্ট্রিক',
-                value: '${controller.fmtInt(controller.currentStreakDays)} দিন',
+                label: s.cardStreakLabel,
+                value: s.daysUnit(controller.fmtInt(controller.currentStreakDays)),
               ),
               const SizedBox(width: 8),
               _CardMiniStat(
@@ -623,7 +651,7 @@ class ZikrSummaryCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'শীর্ষ জিকির',
+                    s.cardTopZikrsLabel,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -646,7 +674,7 @@ class ZikrSummaryCard extends StatelessWidget {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            topZikrs[i].zikr.titleBn,
+                            controller.zikrTitle(topZikrs[i].zikr),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -658,7 +686,7 @@ class ZikrSummaryCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          '${controller.fmtInt(topZikrs[i].count)} বার',
+                          s.timesCount(controller.fmtInt(topZikrs[i].count)),
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -681,7 +709,7 @@ class ZikrSummaryCard extends StatelessWidget {
                 child: Text(
                   controller.currentUser != null
                       ? controller.currentUser!.name
-                      : 'দৈনিক জিকির হিস্ট্রি',
+                      : s.cardDefaultFooter,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -692,7 +720,7 @@ class ZikrSummaryCard extends StatelessWidget {
                 ),
               ),
               Text(
-                'আলহামদুলিল্লাহ',
+                s.alhamdulillahWord,
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -783,7 +811,7 @@ class _MiniMonthHeatmapStrip extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'মাসিক অ্যাক্টিভিটি হিটম্যাপ',
+            controller.tr.cardMiniHeatmapLabel,
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -892,7 +920,10 @@ class _MiniWeekBarsStrip extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    ZikrFormatters.weekdayShortBn(e.key.weekday),
+                    ZikrFormatters.weekdayShort(
+                      e.key.weekday,
+                      english: controller.isEnglish,
+                    ),
                     style: TextStyle(fontSize: 9.5, color: colors.textMuted),
                   ),
                 ],

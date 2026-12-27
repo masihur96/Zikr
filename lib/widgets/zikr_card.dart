@@ -51,8 +51,9 @@ class ZikrCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               combo != null
-                                  ? 'সেট: ${combo.titleBn}'
-                                  : zikr.titleBn,
+                                  ? controller.tr
+                                      .setPrefix(controller.comboTitle(combo))
+                                  : controller.zikrTitle(zikr),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -78,8 +79,8 @@ class ZikrCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Tooltip(
                   message: controller.isCurrentZikrFavorite
-                      ? 'Favourite থেকে সরান'
-                      : 'Favourite পিন করুন',
+                      ? controller.tr.unpinFavoriteTooltip
+                      : controller.tr.pinFavoriteTooltip,
                   child: Material(
                     color: controller.isCurrentZikrFavorite
                         ? colors.accent
@@ -145,7 +146,7 @@ class ZikrCard extends StatelessWidget {
                               : null,
                         ),
                         child: Text(
-                          '${stepZikr.titleBn} ${controller.fmtInt(done)}/${controller.fmtInt(step.target)}',
+                          '${controller.zikrTitle(stepZikr)} ${controller.fmtInt(done)}/${controller.fmtInt(step.target)}',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -178,7 +179,7 @@ class ZikrCard extends StatelessWidget {
                       ),
                     )
                   : Text(
-                      zikr.titleBn,
+                      controller.zikrTitle(zikr),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 17,
@@ -194,9 +195,9 @@ class ZikrCard extends StatelessWidget {
           ),
 
           // Meaning
-          if (zikr.meaningBn.trim().isNotEmpty)
+          if (controller.zikrMeaning(zikr).trim().isNotEmpty)
             Text(
-              zikr.meaningBn,
+              controller.zikrMeaning(zikr),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
@@ -206,7 +207,7 @@ class ZikrCard extends StatelessWidget {
             ),
 
           // Divider + Fazilat
-          if (zikr.virtueBn.trim().isNotEmpty) ...[
+          if (controller.zikrVirtue(zikr).trim().isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Divider(
@@ -216,7 +217,7 @@ class ZikrCard extends StatelessWidget {
               ),
             ),
             Text(
-              'ফজিলত: ${zikr.virtueBn}',
+              controller.tr.virtueLine(controller.zikrVirtue(zikr)),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.5,

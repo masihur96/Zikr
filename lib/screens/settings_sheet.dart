@@ -53,16 +53,16 @@ class _SettingsSheet extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 14, 12, 8),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Text(
-                          'সেটিংস',
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w700,
-                            color: colors.text,
+                        Expanded(
+                          child: Text(
+                            ctrl.tr.settingsTitle,
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              color: colors.text,
+                            ),
                           ),
                         ),
-                      ),
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
                         icon: Icon(
@@ -116,7 +116,7 @@ class _SettingsSheet extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    user?.name ?? 'গেস্ট ইউজার',
+                                    user?.name ?? ctrl.tr.guestUser,
                                     style: TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w700,
@@ -125,8 +125,7 @@ class _SettingsSheet extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    user?.email ??
-                                        'ডাটা এই ডিভাইসে অফলাইনে সেভ হচ্ছে',
+                                    user?.email ?? ctrl.tr.offlineDeviceSubtitle,
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: colors.textMuted,
@@ -163,7 +162,9 @@ class _SettingsSheet extends StatelessWidget {
                                 ),
                               ),
                               child: Text(
-                                user == null ? 'লগইন / সাইনআপ' : 'লগআউট',
+                                user == null
+                                    ? ctrl.tr.loginSignupBtn
+                                    : ctrl.tr.logoutBtn,
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -176,7 +177,7 @@ class _SettingsSheet extends StatelessWidget {
                       const SizedBox(height: 18),
 
                       // Counter Style Section
-                      _SectionTitle('কাউন্টার স্টাইল'),
+                      _SectionTitle(ctrl.tr.counterStyleSection),
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -187,7 +188,7 @@ class _SettingsSheet extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'কোনভাবে গুনতে চান?',
+                              ctrl.tr.howToCountTitle,
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
@@ -195,7 +196,7 @@ class _SettingsSheet extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              'যেকোনো সময় বদলে নিতে পারবেন',
+                              ctrl.tr.switchAnytimeSubtitle,
                               style: TextStyle(
                                 fontSize: 12,
                                 color: colors.textMuted,
@@ -205,8 +206,8 @@ class _SettingsSheet extends StatelessWidget {
                             Row(
                               children: [
                                 _StyleChoiceCard(
-                                  title: 'ট্যাপ সার্কেল',
-                                  subtitle: 'বড় গোল বাটন',
+                                  title: ctrl.tr.tapCircleTitle,
+                                  subtitle: ctrl.tr.tapCircleSubtitle,
                                   icon: Icons.radio_button_unchecked_rounded,
                                   selected:
                                       ctrl.counterStyle == CounterStyle.circle,
@@ -215,8 +216,8 @@ class _SettingsSheet extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 10),
                                 _StyleChoiceCard(
-                                  title: 'তাসবিহ দানা',
-                                  subtitle: 'হাতে স্লাইড করে',
+                                  title: ctrl.tr.tasbihBeadTitle,
+                                  subtitle: ctrl.tr.tasbihBeadSubtitle,
                                   icon: Icons.linear_scale_rounded,
                                   selected:
                                       ctrl.counterStyle == CounterStyle.tasbih,
@@ -232,7 +233,7 @@ class _SettingsSheet extends StatelessWidget {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    'তাসবিহ স্লাইডের দিক',
+                                    ctrl.tr.tasbihSlideDirLabel,
                                     style: TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w600,
@@ -243,9 +244,9 @@ class _SettingsSheet extends StatelessWidget {
                                 _SegmentedPair<TasbihSlideDir>(
                                   value: ctrl.tasbihSlideDir,
                                   leftValue: TasbihSlideDir.down,
-                                  leftLabel: 'নিচে ↓',
+                                  leftLabel: ctrl.tr.slideDownLabel,
                                   rightValue: TasbihSlideDir.up,
-                                  rightLabel: 'উপরে ↑',
+                                  rightLabel: ctrl.tr.slideUpLabel,
                                   onChanged: ctrl.setTasbihSlideDir,
                                 ),
                               ],
@@ -256,7 +257,7 @@ class _SettingsSheet extends StatelessWidget {
                       const SizedBox(height: 18),
 
                       // General Settings
-                      _SectionTitle('সাধারণ সেটিংস'),
+                      _SectionTitle(ctrl.tr.generalSection),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
@@ -273,21 +274,45 @@ class _SettingsSheet extends StatelessWidget {
                               child: Row(
                                 children: [
                                   Expanded(
-                                    child: Text(
-                                      'থিম',
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: colors.text,
-                                      ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          ctrl.tr.themeLabel,
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: colors.text,
+                                          ),
+                                        ),
+                                        if (ctrl.isOledMode)
+                                          Text(
+                                            'Pure Black OLED (#000000)',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: colors.textMuted,
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
-                                  _SegmentedPair<ThemePreference>(
+                                  _SegmentedOptions<ThemePreference>(
                                     value: ctrl.themePreference,
-                                    leftValue: ThemePreference.light,
-                                    leftLabel: 'সাদা',
-                                    rightValue: ThemePreference.dark,
-                                    rightLabel: 'কালো',
+                                    options: [
+                                      (
+                                        value: ThemePreference.light,
+                                        label: ctrl.tr.themeLight,
+                                      ),
+                                      (
+                                        value: ThemePreference.dark,
+                                        label: ctrl.tr.themeDark,
+                                      ),
+                                      (
+                                        value: ThemePreference.oled,
+                                        label: ctrl.tr.themeOled,
+                                      ),
+                                    ],
                                     onChanged: ctrl.setTheme,
                                   ),
                                 ],
@@ -300,7 +325,33 @@ class _SettingsSheet extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      'সংখ্যা',
+                                      ctrl.tr.languageLabel,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.text,
+                                      ),
+                                    ),
+                                  ),
+                                  _SegmentedPair<AppLanguage>(
+                                    value: ctrl.appLanguage,
+                                    leftValue: AppLanguage.bn,
+                                    leftLabel: 'বাংলা',
+                                    rightValue: AppLanguage.en,
+                                    rightLabel: 'English',
+                                    onChanged: ctrl.setLanguage,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Divider(height: 1, color: colors.divider),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      ctrl.tr.numeralsLabel,
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w600,
@@ -311,7 +362,7 @@ class _SettingsSheet extends StatelessWidget {
                                   _SegmentedPair<NumeralStyle>(
                                     value: ctrl.numeralStyle,
                                     leftValue: NumeralStyle.bengali,
-                                    leftLabel: 'বাংলা',
+                                    leftLabel: ctrl.tr.numeralsBn,
                                     rightValue: NumeralStyle.latin,
                                     rightLabel: '123',
                                     onChanged: ctrl.setNumeralStyle,
@@ -325,7 +376,7 @@ class _SettingsSheet extends StatelessWidget {
                               activeThumbColor: colors.accentText,
                               activeTrackColor: colors.accent,
                               title: Text(
-                                'ভাইব্রেশন',
+                                ctrl.tr.vibrationTitle,
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -333,7 +384,7 @@ class _SettingsSheet extends StatelessWidget {
                                 ),
                               ),
                               subtitle: Text(
-                                'টার্গেট পূরণ হলে একবার ভাইব্রেশন',
+                                ctrl.tr.vibrationSubtitle,
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: colors.textMuted,
@@ -348,7 +399,7 @@ class _SettingsSheet extends StatelessWidget {
                               activeThumbColor: colors.accentText,
                               activeTrackColor: colors.accent,
                               title: Text(
-                                'স্ক্রিন অন রাখুন',
+                                ctrl.tr.perTapHapticTitle,
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -356,7 +407,32 @@ class _SettingsSheet extends StatelessWidget {
                                 ),
                               ),
                               subtitle: Text(
-                                'জিকিরের সময় স্ক্রিন অফ হবে না',
+                                ctrl.perTapHaptic && !ctrl.vibrationEnabled
+                                    ? ctrl.tr.perTapMutedNote
+                                    : ctrl.tr.perTapSubtitle,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.textMuted,
+                                ),
+                              ),
+                              value: ctrl.perTapHaptic,
+                              onChanged: ctrl.setPerTapHaptic,
+                            ),
+                            Divider(height: 1, color: colors.divider),
+                            SwitchListTile.adaptive(
+                              contentPadding: EdgeInsets.zero,
+                              activeThumbColor: colors.accentText,
+                              activeTrackColor: colors.accent,
+                              title: Text(
+                                ctrl.tr.keepScreenOnTitle,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.text,
+                                ),
+                              ),
+                              subtitle: Text(
+                                ctrl.tr.keepScreenOnSubtitle,
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: colors.textMuted,
@@ -371,7 +447,7 @@ class _SettingsSheet extends StatelessWidget {
                               activeThumbColor: colors.accentText,
                               activeTrackColor: colors.accent,
                               title: Text(
-                                'ভলিউম বাটনে গণনা (Eyes-Free)',
+                                ctrl.tr.volumeCountingTitle,
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -379,7 +455,7 @@ class _SettingsSheet extends StatelessWidget {
                                 ),
                               ),
                               subtitle: Text(
-                                'স্ক্রিনে না তাকিয়ে Volume Up চেপে জিকির গুনুন',
+                                ctrl.tr.volumeCountingSubtitle,
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: colors.textMuted,
@@ -395,7 +471,7 @@ class _SettingsSheet extends StatelessWidget {
                                 activeThumbColor: colors.accentText,
                                 activeTrackColor: colors.accent,
                                 title: Text(
-                                  'Volume Down দিয়েও বাড়ান',
+                                  ctrl.tr.volumeDownTitle,
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w600,
@@ -403,7 +479,7 @@ class _SettingsSheet extends StatelessWidget {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  'Volume Down চাপলেও কাউন্টার ১ বাড়বে',
+                                  ctrl.tr.volumeDownSubtitle,
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: colors.textMuted,
@@ -419,23 +495,25 @@ class _SettingsSheet extends StatelessWidget {
                       const SizedBox(height: 18),
 
                       // Zikr Alarm & Schedule Section
-                      _SectionTitle('জিকির অ্যালার্ম'),
+                      _SectionTitle(ctrl.tr.alarmSection),
                       Container(
                         decoration: BoxDecoration(
                           color: colors.surface,
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: _ActionRow(
-                          title: 'Zikr Alarm ও সময়সূচি',
-                          subtitle:
-                              'চালু অ্যালার্ম: ${ctrl.fmtInt(ctrl.enabledAlarmCount)} / ${ctrl.fmtInt(ctrl.alarms.length)} · সকাল, সন্ধ্যা, রাত ও কাস্টম',
+                          title: ctrl.tr.alarmRowTitle,
+                          subtitle: ctrl.tr.alarmRowSubtitle(
+                            ctrl.fmtInt(ctrl.enabledAlarmCount),
+                            ctrl.fmtInt(ctrl.alarms.length),
+                          ),
                           onTap: () => showZikrAlarmsSheet(context, ctrl),
                         ),
                       ),
                       const SizedBox(height: 18),
 
                       // Zikr List Section
-                      _SectionTitle('জিকির লিস্ট'),
+                      _SectionTitle(ctrl.tr.zikrListSection),
                       Container(
                         decoration: BoxDecoration(
                           color: colors.surface,
@@ -444,9 +522,11 @@ class _SettingsSheet extends StatelessWidget {
                         child: Column(
                           children: [
                             _ActionRow(
-                              title: 'জিকির লিস্ট সাজান',
-                              subtitle:
-                                  'নিজের জিকির: ${ctrl.fmtInt(ctrl.customZikrs.length)} · সরানো: ${ctrl.fmtInt(ctrl.hiddenBuiltinKeys.length)}',
+                              title: ctrl.tr.arrangeZikrTitle,
+                              subtitle: ctrl.tr.arrangeZikrSubtitle(
+                                ctrl.fmtInt(ctrl.customZikrs.length),
+                                ctrl.fmtInt(ctrl.hiddenBuiltinKeys.length),
+                              ),
                               onTap: () =>
                                   showArrangeZikrSheet(context, ctrl),
                             ),
@@ -457,8 +537,8 @@ class _SettingsSheet extends StatelessWidget {
                               color: colors.divider,
                             ),
                             _ActionRow(
-                              title: '+ নিজের জিকির যোগ করুন',
-                              subtitle: 'অফলাইনে সরাসরি নিজের জিকির যোগ করুন',
+                              title: ctrl.tr.addCustomZikrRow,
+                              subtitle: ctrl.tr.addCustomZikrSubtitle,
                               onTap: () =>
                                   showCustomZikrFormSheet(context, ctrl),
                             ),
@@ -469,9 +549,10 @@ class _SettingsSheet extends StatelessWidget {
                               color: colors.divider,
                             ),
                             _ActionRow(
-                              title: 'জিকির সেট (পরপর পড়া)',
-                              subtitle:
-                                  'মোট সেট: ${ctrl.fmtInt(ctrl.allCombos.length)} · নিজের সেট তৈরি করুন',
+                              title: ctrl.tr.combosRowTitle,
+                              subtitle: ctrl.tr.combosRowSubtitle(
+                                ctrl.fmtInt(ctrl.allCombos.length),
+                              ),
                               onTap: () =>
                                   showCombosListSheet(context, ctrl),
                             ),
@@ -481,7 +562,7 @@ class _SettingsSheet extends StatelessWidget {
                       const SizedBox(height: 18),
 
                       // Reset Section
-                      _SectionTitle('রিসেট ও অ্যাকাউন্ট'),
+                      _SectionTitle(ctrl.tr.resetAccountSection),
                       Container(
                         decoration: BoxDecoration(
                           color: colors.surface,
@@ -490,15 +571,15 @@ class _SettingsSheet extends StatelessWidget {
                         child: Column(
                           children: [
                             _ActionRow(
-                              title: 'সব কাউন্ট মুছে ফেলুন',
-                              subtitle: 'দিন ও সপ্তাহের কাউন্ট ০ হয়ে যাবে',
+                              title: ctrl.tr.resetCountsTitle,
+                              subtitle: ctrl.tr.resetCountsSubtitle,
                               onTap: () async {
                                 final ok = await showZikrConfirmDialog(
                                   context,
-                                  title: 'সব কাউন্ট মুছে ফেলবেন?',
-                                  message:
-                                      'আপনার সব দিন ও সপ্তাহের কাউন্ট ০ হয়ে যাবে, তবে জিকির লিস্ট আর নিজের জিকির থেকে যাবে।',
-                                  confirmLabel: 'হ্যাঁ, রিসেট',
+                                  title: ctrl.tr.resetCountsDialogTitle,
+                                  message: ctrl.tr.resetCountsDialogMsg,
+                                  cancelLabel: ctrl.tr.cancelDefaultBtn,
+                                  confirmLabel: ctrl.tr.confirmResetBtn,
                                 );
                                 if (ok) await ctrl.resetCountsOnly();
                               },
@@ -510,15 +591,15 @@ class _SettingsSheet extends StatelessWidget {
                               color: colors.divider,
                             ),
                             _ActionRow(
-                              title: 'সব ডাটা রিসেট করুন',
-                              subtitle: 'কাউন্ট, কাস্টম জিকির ও সেট মুছে যাবে',
+                              title: ctrl.tr.resetAllTitle,
+                              subtitle: ctrl.tr.resetAllSubtitle,
                               onTap: () async {
                                 final ok = await showZikrConfirmDialog(
                                   context,
-                                  title: 'সব ডাটা রিসেট করবেন?',
-                                  message:
-                                      'আপনার সব কাউন্ট, নিজের যোগ করা জিকির আর সাজানো লিস্ট একেবারে মুছে যাবে। পরে ফেরত পাবেন না।',
-                                  confirmLabel: 'হ্যাঁ, রিসেট',
+                                  title: ctrl.tr.resetAllDialogTitle,
+                                  message: ctrl.tr.resetAllDialogMsg,
+                                  cancelLabel: ctrl.tr.cancelDefaultBtn,
+                                  confirmLabel: ctrl.tr.confirmResetBtn,
                                 );
                                 if (ok) await ctrl.resetAllData();
                               },
@@ -535,9 +616,12 @@ class _SettingsSheet extends StatelessWidget {
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: _ActionRow(
-                          title: 'অ্যাপ সম্পর্কে ও নতুন আপডেট',
-                          subtitle: 'Zikr · ভার্সন ১.৯.১',
-                          onTap: () => showAboutSheet(context),
+                          title: ctrl.tr.aboutRowTitle,
+                          subtitle: ctrl.tr.aboutRowSubtitle,
+                          onTap: () => showAboutSheet(
+                            context,
+                            isEnglish: ctrl.isEnglish,
+                          ),
                         ),
                       ),
                     ],
@@ -668,6 +752,30 @@ class _SegmentedPair<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return _SegmentedOptions<T>(
+      value: value,
+      options: [
+        (value: leftValue, label: leftLabel),
+        (value: rightValue, label: rightLabel),
+      ],
+      onChanged: onChanged,
+    );
+  }
+}
+
+class _SegmentedOptions<T> extends StatelessWidget {
+  const _SegmentedOptions({
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final T value;
+  final List<({T value, String label})> options;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.zikrColors;
     return Container(
       padding: const EdgeInsets.all(3),
@@ -678,8 +786,7 @@ class _SegmentedPair<T> extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _buildItem(colors, leftValue, leftLabel),
-          _buildItem(colors, rightValue, rightLabel),
+          for (final opt in options) _buildItem(colors, opt.value, opt.label),
         ],
       ),
     );
@@ -690,7 +797,7 @@ class _SegmentedPair<T> extends StatelessWidget {
     return GestureDetector(
       onTap: () => onChanged(itemValue),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
           color: selected ? colors.accent : Colors.transparent,
           borderRadius: BorderRadius.circular(8),

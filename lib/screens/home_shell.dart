@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/zikr_models.dart';
 import '../state/zikr_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/sheets_and_dialogs.dart';
@@ -48,7 +49,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    widget.controller.setAppForegroundActive(state == AppLifecycleState.resumed);
+    final resumed = state == AppLifecycleState.resumed;
+    widget.controller.setAppForegroundActive(resumed);
+    if (resumed) {
+      unawaited(widget.controller.reconcilePendingWidgetIncrements());
+    }
   }
 
   void _onControllerUpdated() {
@@ -112,6 +117,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final screenW = MediaQuery.sizeOf(context).width;
     final wideViewport = screenW >= 450;
 
+    final overlayStyle = ctrl.isDarkMode
+        ? SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: ctrl.isOledMode ? colors.bg : Colors.transparent,
+            systemNavigationBarColor: colors.bg,
+            systemNavigationBarIconBrightness: Brightness.light,
+          )
+        : SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: colors.bg,
+            systemNavigationBarIconBrightness: Brightness.dark,
+          );
+
     return PopScope(
       canPop: !ctrl.focusModeOpen,
       onPopInvokedWithResult: (didPop, _) {
@@ -119,11 +136,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ctrl.setFocusMode(false);
         }
       },
-      child: Focus(
-        focusNode: _keyboardFocusNode,
-        autofocus: true,
-        onKeyEvent: _handleKeyEvent,
-        child: Scaffold(
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlayStyle,
+        child: Focus(
+          focusNode: _keyboardFocusNode,
+          autofocus: true,
+          onKeyEvent: _handleKeyEvent,
+          child: Scaffold(
           backgroundColor: wideViewport ? colors.outerBg : colors.bg,
           body: Center(
             child: Container(
@@ -186,6 +205,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       child: _UndoToastPill(
                         message: ctrl.toastMessage!,
                         hasUndo: ctrl.toastHasUndo,
+                        undoLabel: ctrl.tr.undo,
                         onUndo: ctrl.undoLastAction,
                         onDismiss: ctrl.dismissToast,
                       ),
@@ -196,6 +216,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -221,7 +242,7 @@ class _TopBar extends StatelessWidget {
           ),
           const Spacer(),
           Tooltip(
-            message: 'জিকির অ্যালার্ম',
+            message: controller.tr.alarmTooltip,
             child: Material(
               color: colors.surface,
               shape: const CircleBorder(),
@@ -266,7 +287,11 @@ class _TopBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Tooltip(
-            message: 'থিম বদলান',
+            message: switch (controller.themePreference) {
+              ThemePreference.light => controller.tr.themeTooltipLight(),
+              ThemePreference.dark => controller.tr.themeTooltipDark(),
+              ThemePreference.oled => controller.tr.themeTooltipOled(),
+            },
             child: Material(
               color: colors.surface,
               shape: const CircleBorder(),
@@ -277,9 +302,11 @@ class _TopBar extends StatelessWidget {
                   width: 38,
                   height: 38,
                   child: Icon(
-                    controller.isDarkMode
-                        ? Icons.wb_sunny_outlined
-                        : Icons.dark_mode_outlined,
+                    switch (controller.themePreference) {
+                      ThemePreference.light => Icons.dark_mode_outlined,
+                      ThemePreference.dark => Icons.contrast_rounded,
+                      ThemePreference.oled => Icons.wb_sunny_outlined,
+                    },
                     size: 19,
                     color: colors.text,
                   ),
@@ -289,7 +316,7 @@ class _TopBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Tooltip(
-            message: 'প্রোফাইল ও সেটিংস',
+            message: controller.tr.settingsTooltip,
             child: Material(
               color: colors.surface,
               shape: const CircleBorder(),
@@ -364,7 +391,9 @@ class _AlarmSnoozeBanner extends StatelessWidget {
               ),
             ),
             child: Text(
-              'স্নুজ (${controller.fmtInt(prompt.snoozeMinutes)} মিঃ)',
+              controller.tr.snoozeMinutesBtn(
+                controller.fmtInt(prompt.snoozeMinutes),
+              ),
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
@@ -372,7 +401,7 @@ class _AlarmSnoozeBanner extends StatelessWidget {
             ),
           ),
           IconButton(
-            tooltip: 'বন্ধ করুন',
+            tooltip: controller.tr.closeTooltip,
             onPressed: controller.dismissSnoozePrompt,
             icon: Icon(Icons.close_rounded, size: 17, color: colors.textMuted),
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -402,7 +431,7 @@ class _GuestBanner extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              'হিসাব শুধু এই ডিভাইসে আছে। সবসময় সেভ রাখতে অ্যাকাউন্ট খুলুন।',
+              controller.tr.guestBannerText,
               style: TextStyle(
                 fontSize: 11.5,
                 height: 1.35,
@@ -432,9 +461,9 @@ class _GuestBanner extends StatelessWidget {
                 borderRadius: BorderRadius.circular(999),
               ),
             ),
-            child: const Text(
-              'অ্যাকাউন্ট খুলুন',
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+            child: Text(
+              controller.tr.openAccountBtn,
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -460,19 +489,19 @@ class _BottomNavBar extends StatelessWidget {
         children: [
           _NavTab(
             icon: Icons.radio_button_unchecked_rounded,
-            label: 'কাউন্টার',
+            label: controller.tr.navCounter,
             selected: controller.currentTabIndex == 0,
             onTap: () => controller.setTabIndex(0),
           ),
           _NavTab(
             icon: Icons.bar_chart_rounded,
-            label: 'হিসাব',
+            label: controller.tr.navReports,
             selected: controller.currentTabIndex == 1,
             onTap: () => controller.setTabIndex(1),
           ),
           _NavTab(
             icon: Icons.crop_free_rounded,
-            label: 'ফোকাস',
+            label: controller.tr.navFocus,
             selected: false,
             onTap: () => controller.setFocusMode(true),
           ),
@@ -536,12 +565,14 @@ class _UndoToastPill extends StatelessWidget {
   const _UndoToastPill({
     required this.message,
     required this.hasUndo,
+    required this.undoLabel,
     required this.onUndo,
     required this.onDismiss,
   });
 
   final String message;
   final bool hasUndo;
+  final String undoLabel;
   final VoidCallback onUndo;
   final VoidCallback onDismiss;
 
@@ -581,9 +612,9 @@ class _UndoToastPill extends StatelessWidget {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text(
-                  'ফিরিয়ে আনুন',
-                  style: TextStyle(
+                child: Text(
+                  undoLabel,
+                  style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
                     decoration: TextDecoration.underline,

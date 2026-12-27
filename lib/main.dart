@@ -32,11 +32,13 @@ class ZikrApp extends StatelessWidget {
       builder: (context, _) {
         final themeMode =
             controller.isDarkMode ? ThemeMode.dark : ThemeMode.light;
+        final darkColors =
+            controller.isOledMode ? ZikrColors.oled : ZikrColors.dark;
         return MaterialApp(
           title: 'Zikr',
           debugShowCheckedModeBanner: false,
           theme: buildZikrTheme(ZikrColors.light),
-          darkTheme: buildZikrTheme(ZikrColors.dark),
+          darkTheme: buildZikrTheme(darkColors),
           themeMode: themeMode,
           home: controller.hasStarted
               ? HomeShell(controller: controller)

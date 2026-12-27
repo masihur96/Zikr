@@ -49,11 +49,14 @@ abstract class ZikrAlarmScheduler {
     required List<ZikrAlarm> alarms,
     required String Function(ZikrAlarm alarm) targetTitleResolver,
     required bool useBengaliDigits,
+    bool isEnglish = false,
+    String Function(ZikrAlarm alarm)? alarmTitleResolver,
   });
   Future<void> scheduleSnooze({
     required String payloadJson,
     required int minutes,
     required bool useBengaliDigits,
+    bool isEnglish = false,
   });
   Future<void> cancelAll();
 }
@@ -328,15 +331,18 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
   static String encodePayload(
     ZikrAlarm alarm, {
     required String targetTitle,
+    String? resolvedTitle,
+    bool isEnglish = false,
   }) {
     return jsonEncode({
       'alarm_id': alarm.id,
-      'title': alarm.titleBn,
+      'title': resolvedTitle ?? alarm.titleBn,
       'target_title': targetTitle,
       'target_type': alarm.targetType,
       'target_key': alarm.targetKey,
       'mode': alarm.mode == ZikrAlarmMode.alarm ? 'alarm' : 'reminder',
       'snooze_minutes': alarm.snoozeMinutes,
+      'is_english': isEnglish,
     });
   }
 
@@ -352,6 +358,7 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
     required ZikrAlarmMode mode,
     required int snoozeMinutes,
     required bool useBengaliDigits,
+    bool isEnglish = false,
   }) {
     final isAlarm = mode == ZikrAlarmMode.alarm;
     final snoozeLabel = useBengaliDigits
@@ -359,15 +366,15 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
         : '$snoozeMinutes';
 
     final actions = <AndroidNotificationAction>[
-      const AndroidNotificationAction(
+      AndroidNotificationAction(
         actionOpenZikr,
-        'জিকির খুলুন',
+        isEnglish ? 'Open Zikr' : 'জিকির খুলুন',
         showsUserInterface: true,
       ),
       if (snoozeMinutes > 0)
         AndroidNotificationAction(
           actionSnooze,
-          'স্নুজ ($snoozeLabel মিঃ)',
+          isEnglish ? 'Snooze ($snoozeLabel min)' : 'স্নুজ ($snoozeLabel মিঃ)',
           showsUserInterface: false,
           cancelNotification: true,
         ),
@@ -464,6 +471,8 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
     required List<ZikrAlarm> alarms,
     required String Function(ZikrAlarm alarm) targetTitleResolver,
     required bool useBengaliDigits,
+    bool isEnglish = false,
+    String Function(ZikrAlarm alarm)? alarmTitleResolver,
   }) async {
     if (kIsWeb) return;
     await init();
@@ -482,18 +491,28 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
       if (!alarm.enabled) continue;
       final baseId = baseNotificationId(alarm.id);
       final targetTitle = targetTitleResolver(alarm);
-      final payload = encodePayload(alarm, targetTitle: targetTitle);
+      final resolvedTitle =
+          alarmTitleResolver != null ? alarmTitleResolver(alarm) : alarm.titleBn;
+      final payload = encodePayload(
+        alarm,
+        targetTitle: targetTitle,
+        resolvedTitle: resolvedTitle,
+        isEnglish: isEnglish,
+      );
       final details = _buildNotificationDetails(
         mode: alarm.mode,
         snoozeMinutes: alarm.snoozeMinutes,
         useBengaliDigits: useBengaliDigits,
+        isEnglish: isEnglish,
       );
-      final body = '$targetTitle পড়ার সময় হয়েছে';
+      final body = isEnglish
+          ? 'Time for $targetTitle'
+          : '$targetTitle পড়ার সময় হয়েছে';
 
       if (alarm.isEveryday) {
         await _plugin.zonedSchedule(
           id: baseId,
-          title: alarm.titleBn,
+          title: resolvedTitle,
           body: body,
           scheduledDate: _nextInstanceOfTime(alarm.hour, alarm.minute),
           notificationDetails: details,
@@ -505,7 +524,7 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
         for (final weekday in alarm.normalizedRepeatDays) {
           await _plugin.zonedSchedule(
             id: baseId + weekday,
-            title: alarm.titleBn,
+            title: resolvedTitle,
             body: body,
             scheduledDate: _nextInstanceOfTime(
               alarm.hour,
@@ -527,6 +546,7 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
     required String payloadJson,
     required int minutes,
     required bool useBengaliDigits,
+    bool isEnglish = false,
   }) async {
     if (kIsWeb || minutes <= 0) return;
     await init();
@@ -535,8 +555,10 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
     if (map == null) return;
 
     final alarmId = (map['alarm_id'] as String?) ?? 'snooze';
-    final title = (map['title'] as String?) ?? 'জিকির অ্যালার্ম';
-    final targetTitle = (map['target_title'] as String?) ?? 'জিকির';
+    final title = (map['title'] as String?) ??
+        (isEnglish ? 'Zikr Alarm' : 'জিকির অ্যালার্ম');
+    final targetTitle =
+        (map['target_title'] as String?) ?? (isEnglish ? 'Zikr' : 'জিকির');
     final mode = map['mode'] == 'alarm'
         ? ZikrAlarmMode.alarm
         : ZikrAlarmMode.reminder;
@@ -549,13 +571,16 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
 
     await _plugin.zonedSchedule(
       id: snoozeId,
-      title: '$title (স্নুজ)',
-      body: '$targetTitle পড়ার সময় হয়েছে',
+      title: isEnglish ? '$title (Snooze)' : '$title (স্নুজ)',
+      body: isEnglish
+          ? 'Time for $targetTitle'
+          : '$targetTitle পড়ার সময় হয়েছে',
       scheduledDate: when,
       notificationDetails: _buildNotificationDetails(
         mode: mode,
         snoozeMinutes: snoozeMinutes,
         useBengaliDigits: useBengaliDigits,
+        isEnglish: isEnglish,
       ),
       androidScheduleMode: scheduleMode,
       payload: payloadJson,
@@ -569,14 +594,17 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
 
     final minutes = (map['snooze_minutes'] as num?)?.toInt() ?? 5;
     if (minutes <= 0) return;
+    final isEnglish = (map['is_english'] as bool?) ?? false;
 
     await _ensureTimezoneInitialized();
     final plugin = FlutterLocalNotificationsPlugin();
     await plugin.initialize(settings: _buildInitSettings());
 
     final alarmId = (map['alarm_id'] as String?) ?? 'snooze';
-    final title = (map['title'] as String?) ?? 'জিকির অ্যালার্ম';
-    final targetTitle = (map['target_title'] as String?) ?? 'জিকির';
+    final title = (map['title'] as String?) ??
+        (isEnglish ? 'Zikr Alarm' : 'জিকির অ্যালার্ম');
+    final targetTitle =
+        (map['target_title'] as String?) ?? (isEnglish ? 'Zikr' : 'জিকির');
     final mode = map['mode'] == 'alarm'
         ? ZikrAlarmMode.alarm
         : ZikrAlarmMode.reminder;
@@ -593,13 +621,16 @@ class LocalZikrAlarmScheduler implements ZikrAlarmScheduler {
     final when = tz.TZDateTime.now(tz.local).add(Duration(minutes: minutes));
     await plugin.zonedSchedule(
       id: baseNotificationId(alarmId) + 8,
-      title: '$title (স্নুজ)',
-      body: '$targetTitle পড়ার সময় হয়েছে',
+      title: isEnglish ? '$title (Snooze)' : '$title (স্নুজ)',
+      body: isEnglish
+          ? 'Time for $targetTitle'
+          : '$targetTitle পড়ার সময় হয়েছে',
       scheduledDate: when,
       notificationDetails: _buildNotificationDetails(
         mode: mode,
         snoozeMinutes: minutes,
-        useBengaliDigits: true,
+        useBengaliDigits: !isEnglish,
+        isEnglish: isEnglish,
       ),
       androidScheduleMode: scheduleMode,
       payload: payloadJson,

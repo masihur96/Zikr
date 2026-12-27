@@ -67,18 +67,25 @@ class _AuthScreenState extends State<AuthScreen> {
   void _submitForgot() {
     final email = _emailCtrl.text.trim();
     if (email.isEmpty || !email.contains('@')) {
-      setState(() => _statusMessage = 'সঠিক ইমেইল লিখুন');
+      setState(
+        () => _statusMessage = widget.controller.isEnglish
+            ? 'Enter a valid email'
+            : 'সঠিক ইমেইল লিখুন',
+      );
       return;
     }
     setState(() {
-      _statusMessage =
-          'অফলাইন অ্যাপে পাসওয়ার্ড রিসেট ইমেইল পাঠানো যায় না — চাইলে নতুন অ্যাকাউন্ট খুলতে পারেন।';
+      _statusMessage = widget.controller.isEnglish
+          ? 'This offline app does not send reset emails — feel free to create a new local account.'
+          : 'অফলাইন অ্যাপে পাসওয়ার্ড রিসেট ইমেইল পাঠানো যায় না — চাইলে নতুন অ্যাকাউন্ট খুলতে পারেন।';
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.zikrColors;
+    final ctrl = widget.controller;
+    final s = ctrl.tr;
     return Scaffold(
       backgroundColor: colors.outerBg,
       body: SafeArea(
@@ -138,7 +145,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'দৈনিক ও সাপ্তাহিক তাসবিহ কাউন্টার',
+                          s.authSubtitle,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13.5,
@@ -157,7 +164,7 @@ class _AuthScreenState extends State<AuthScreen> {
                             child: Row(
                               children: [
                                 _AuthTabButton(
-                                  label: 'লগইন',
+                                  label: s.loginTab,
                                   selected: _mode == _AuthMode.login,
                                   onTap: () => setState(() {
                                     _mode = _AuthMode.login;
@@ -165,7 +172,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                   }),
                                 ),
                                 _AuthTabButton(
-                                  label: 'অ্যাকাউন্ট খুলুন',
+                                  label: s.signupTab,
                                   selected: _mode == _AuthMode.register,
                                   onTap: () => setState(() {
                                     _mode = _AuthMode.register;
@@ -180,7 +187,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
                         if (_mode == _AuthMode.register) ...[
                           Text(
-                            'আপনার নাম',
+                            s.yourNameLabel,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -190,8 +197,10 @@ class _AuthScreenState extends State<AuthScreen> {
                           const SizedBox(height: 6),
                           TextField(
                             controller: _nameCtrl,
-                            decoration: const InputDecoration(
-                              hintText: 'যেমন: কাজী আজিম',
+                            decoration: InputDecoration(
+                              hintText: ctrl.isEnglish
+                                  ? 'e.g. Kazi Azim'
+                                  : 'যেমন: কাজী আজিম',
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -199,8 +208,8 @@ class _AuthScreenState extends State<AuthScreen> {
 
                         Text(
                           _mode == _AuthMode.forgot
-                              ? 'আপনার ইমেইল'
-                              : 'ইমেইল',
+                              ? s.yourEmailLabel
+                              : s.emailLabel,
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -219,7 +228,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         if (_mode != _AuthMode.forgot) ...[
                           const SizedBox(height: 12),
                           Text(
-                            'পাসওয়ার্ড',
+                            s.passwordLabel,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -232,10 +241,12 @@ class _AuthScreenState extends State<AuthScreen> {
                             obscureText: _obscurePassword,
                             decoration: InputDecoration(
                               hintText: _mode == _AuthMode.register
-                                  ? 'কমপক্ষে ৮ অক্ষর'
-                                  : 'পাসওয়ার্ড লিখুন',
+                                  ? s.passwordHintNew
+                                  : s.passwordHintExisting,
                               suffixIcon: IconButton(
-                                tooltip: 'পাসওয়ার্ড দেখুন বা লুকান',
+                                tooltip: ctrl.isEnglish
+                                    ? 'Toggle password visibility'
+                                    : 'পাসওয়ার্ড দেখুন বা লুকান',
                                 onPressed: () => setState(
                                   () => _obscurePassword = !_obscurePassword,
                                 ),
@@ -261,7 +272,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 _statusMessage = null;
                               }),
                               child: Text(
-                                'পাসওয়ার্ড ভুলে গেছেন?',
+                                s.forgotPasswordBtn,
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   color: colors.textMuted,
@@ -311,10 +322,10 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                           child: Text(
                             _mode == _AuthMode.login
-                                ? 'লগইন করুন'
+                                ? s.loginBtn
                                 : _mode == _AuthMode.register
-                                    ? 'অ্যাকাউন্ট খুলুন'
-                                    : 'রিসেট লিংক পাঠান',
+                                    ? s.createAccountBtn
+                                    : s.sendResetBtn,
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -330,7 +341,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               _statusMessage = null;
                             }),
                             child: Text(
-                              'লগইনে ফিরে যান',
+                              s.backToLoginBtn,
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w600,
@@ -349,7 +360,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 padding:
                                     const EdgeInsets.symmetric(horizontal: 12),
                                 child: Text(
-                                  'অথবা',
+                                  s.orLabel,
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: colors.textSubtle,
@@ -370,9 +381,9 @@ class _AuthScreenState extends State<AuthScreen> {
                                 borderRadius: BorderRadius.circular(14),
                               ),
                             ),
-                            child: const Text(
-                              'লগইন ছাড়াই শুরু করুন',
-                              style: TextStyle(
+                            child: Text(
+                              s.continueGuestBtn,
+                              style: const TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -380,7 +391,7 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'লগইন ছাড়া হিসাব শুধু এই ডিভাইসে থাকবে। পরে লগইন বা অ্যাকাউন্ট খুললে সব হিসাব প্রোফাইলে চলে যাবে।',
+                            s.guestFooterNote,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12,

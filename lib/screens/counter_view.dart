@@ -107,14 +107,20 @@ class _CounterViewState extends State<CounterView>
           // Summary Stat Strip
           Row(
             children: [
-              _StatBox(label: 'আজকে', value: ctrl.fmtInt(ctrl.todayTotal)),
+              _StatBox(
+                label: ctrl.tr.today,
+                value: ctrl.fmtInt(ctrl.todayTotal),
+              ),
               const SizedBox(width: 10),
               _StatBox(
-                label: 'এই সপ্তাহে',
+                label: ctrl.tr.thisWeek,
                 value: ctrl.fmtInt(ctrl.thisWeekTotal),
               ),
               const SizedBox(width: 10),
-              _StatBox(label: 'মোট', value: ctrl.fmtInt(ctrl.allTimeTotal)),
+              _StatBox(
+                label: ctrl.tr.totalLabel,
+                value: ctrl.fmtInt(ctrl.allTimeTotal),
+              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -158,7 +164,7 @@ class _CounterViewState extends State<CounterView>
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          'ভলিউম গণনা চালু (${ctrl.volumeDownCounts ? 'Up / Down' : 'Up'}) · বন্ধ করতে ট্যাপ',
+                          ctrl.tr.volumePillActive(ctrl.volumeDownCounts),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -188,7 +194,7 @@ class _CounterViewState extends State<CounterView>
       children: [
         _QuickPillButton(
           label: ctrl.fmtDigits('-1'),
-          tooltip: 'এক কমান',
+          tooltip: ctrl.tr.minusOneTooltip,
           onTap: () => ctrl.applyDelta(-1, showFeedbackToast: true),
         ),
         _QuickPillButton(
@@ -200,7 +206,7 @@ class _CounterViewState extends State<CounterView>
           onTap: () => ctrl.applyDelta(33, showFeedbackToast: true),
         ),
         _QuickPillButton(
-          label: '+ সংখ্যা',
+          label: ctrl.tr.addCountBtn,
           onTap: () => showBulkAddSheet(context, ctrl),
         ),
         VibrationToggleButton(controller: ctrl),
@@ -209,15 +215,22 @@ class _CounterViewState extends State<CounterView>
   }
 
   String _stepSubtitle(ZikrController ctrl, ZikrCombo? combo, int count, int target) {
-    if (combo == null) return 'ট্যাপ করুন';
-    if (ctrl.isComboCompleted) return 'সেট সম্পন্ন!';
+    if (combo == null) return ctrl.tr.tapPrompt;
+    if (ctrl.isComboCompleted) return ctrl.tr.setCompleted;
     final stepRem = math.max(0, target - count);
-    return 'ধাপ ${ctrl.fmtInt(ctrl.comboStepIndex + 1)}/${ctrl.fmtInt(combo.steps.length)} · বাকি ${ctrl.fmtInt(stepRem)}';
+    return ctrl.tr.stepProgress(
+      ctrl.fmtInt(ctrl.comboStepIndex + 1),
+      ctrl.fmtInt(combo.steps.length),
+      ctrl.fmtInt(stepRem),
+    );
   }
 
   String _targetSummaryLabel(ZikrController ctrl, ZikrCombo? combo, int target) {
-    if (combo == null) return 'টার্গেট: ${ctrl.fmtInt(target)}';
-    return 'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}';
+    if (combo == null) return ctrl.tr.targetSummary(ctrl.fmtInt(target));
+    return ctrl.tr.setSummary(
+      ctrl.fmtInt(ctrl.comboCompletedCount),
+      ctrl.fmtInt(ctrl.comboTotalTarget),
+    );
   }
 
   Widget _buildTasbihStage(
@@ -241,7 +254,7 @@ class _CounterViewState extends State<CounterView>
           Expanded(
             child: Semantics(
               button: true,
-              label: 'ট্যাপ করে গুনুন',
+              label: ctrl.tr.tapSemantics,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => ctrl.applyDelta(1),
@@ -295,6 +308,7 @@ class _CounterViewState extends State<CounterView>
             count: count,
             target: target,
             slideDir: ctrl.tasbihSlideDir,
+            semanticsLabel: ctrl.tr.tasbihSemantics,
             contextKey: contextKey,
             onCountIncrement: () => ctrl.applyDelta(1),
           ),
@@ -322,6 +336,7 @@ class _CounterViewState extends State<CounterView>
         progress: _circleProgress(),
         subtitle: subtitle,
         targetLabel: targetLabel,
+        semanticsLabel: ctrl.tr.tapSemantics,
         targetPulseRevision: ctrl.targetPulseRevision,
         onTap: () => ctrl.applyDelta(1),
       ),
@@ -349,14 +364,17 @@ class _CounterViewState extends State<CounterView>
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 8,
         children: [
-          Text('রাউন্ড: ${ctrl.fmtInt(ctrl.currentCount)}', style: style),
+          Text(
+            ctrl.tr.roundLabel(ctrl.fmtInt(ctrl.currentCount)),
+            style: style,
+          ),
           Text('·', style: style),
           InkWell(
             onTap: ctrl.resetCurrentRound,
             borderRadius: BorderRadius.circular(6),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Text('রাউন্ড জিরো', style: linkStyle),
+              child: Text(ctrl.tr.resetRoundBtn, style: linkStyle),
             ),
           ),
           Text('·', style: style),
@@ -365,7 +383,7 @@ class _CounterViewState extends State<CounterView>
             borderRadius: BorderRadius.circular(6),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Text('টার্গেট বদলান', style: linkStyle),
+              child: Text(ctrl.tr.changeTargetBtn, style: linkStyle),
             ),
           ),
         ],
@@ -378,7 +396,10 @@ class _CounterViewState extends State<CounterView>
       spacing: 8,
       children: [
         Text(
-          'ধাপ: ${ctrl.fmtInt(ctrl.comboStepIndex + 1)}/${ctrl.fmtInt(combo.steps.length)}',
+          ctrl.tr.stepLabel(
+            ctrl.fmtInt(ctrl.comboStepIndex + 1),
+            ctrl.fmtInt(combo.steps.length),
+          ),
           style: style,
         ),
         Text('·', style: style),
@@ -387,7 +408,7 @@ class _CounterViewState extends State<CounterView>
           borderRadius: BorderRadius.circular(6),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            child: Text('আবার শুরু', style: linkStyle),
+            child: Text(ctrl.tr.restartSetBtn, style: linkStyle),
           ),
         ),
         Text('·', style: style),
@@ -403,7 +424,7 @@ class _CounterViewState extends State<CounterView>
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             child: Text(
-              combo.isBuiltin ? 'সেট তালিকা' : 'সেট এডিট',
+              combo.isBuiltin ? ctrl.tr.listSetBtn : ctrl.tr.editSetBtn,
               style: linkStyle,
             ),
           ),
@@ -558,7 +579,7 @@ class _FavouriteQuickStrip extends StatelessWidget {
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 170),
                       child: Text(
-                        z.titleBn,
+                        controller.zikrTitle(z),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

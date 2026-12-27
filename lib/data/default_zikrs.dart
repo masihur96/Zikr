@@ -405,3 +405,195 @@ const List<ChangelogRelease> kChangelogReleases = [
     ],
   ),
 ];
+
+/// English transliteration, meaning, and virtue for all 29 built-in Zikrs.
+const Map<String, ({String title, String meaning, String virtue})>
+    kBuiltinZikrEn = {
+  'subhanallah': (
+    title: 'SubhanAllah',
+    meaning: 'Glory be to Allah (He is free from every imperfection).',
+    virtue: 'Part of Tasbih Fatimi and heavy on the Scale of deeds.',
+  ),
+  'alhamdulillah': (
+    title: 'Alhamdulillah',
+    meaning: 'All praise and thanks belong to Allah.',
+    virtue: 'Fills the Scale of deeds (Sahih Muslim).',
+  ),
+  'allahu_akbar': (
+    title: 'Allahu Akbar',
+    meaning: 'Allah is the Greatest.',
+    virtue: 'Fills what is between the heavens and the earth (Sahih Muslim).',
+  ),
+  'astaghfirullah': (
+    title: 'Astaghfirullah',
+    meaning: 'I seek forgiveness from Allah.',
+    virtue: 'Opens doors to forgiveness, inner peace, and provision.',
+  ),
+  'la_ilaha_illallah': (
+    title: 'La ilaha illAllah',
+    meaning: 'There is no deity worthy of worship except Allah.',
+    virtue: 'The best of remembrance (Jami at-Tirmidhi).',
+  ),
+  'subhanallahi_wa_bihamdihi': (
+    title: 'SubhanAllahi wa bihamdihi',
+    meaning: 'Glory and praise be to Allah.',
+    virtue:
+        'Whoever says it 100 times a day has their sins forgiven even if like sea foam (Bukhari & Muslim).',
+  ),
+  'subhanallahi_wa_bihamdihi_azim': (
+    title: 'SubhanAllahi wa bihamdihi, SubhanAllahil Azim',
+    meaning: 'Glory and praise be to Allah; glory be to Allah the Supreme.',
+    virtue:
+        'Two phrases light on the tongue, heavy on the Scale, and beloved to the Most Merciful (Bukhari & Muslim).',
+  ),
+  'la_hawla': (
+    title: 'La hawla wa la quwwata illa billah',
+    meaning: 'There is no power and no strength except through Allah.',
+    virtue: 'A treasure from the treasures of Paradise (Bukhari & Muslim).',
+  ),
+  'allahumma_salli_ala_muhammad': (
+    title: 'Allahumma salli ala Muhammad',
+    meaning: 'O Allah, send blessings upon Muhammad (peace be upon him).',
+    virtue:
+        'One blessing earns 10 mercies from Allah and erases 10 sins (Sahih Muslim).',
+  ),
+  'sallallahu_alaihi_wasallam': (
+    title: 'Sallallahu alayhi wa sallam',
+    meaning: 'May Allah send peace and blessings upon him.',
+    virtue: 'A brief and easy salawat upon the Prophet (peace be upon him).',
+  ),
+  'astaghfirullahal_azim_wa_atubu': (
+    title: 'Astaghfirullahal Azim wa atubu ilayhi',
+    meaning: 'I seek forgiveness from Allah the Almighty and turn to Him in repentance.',
+    virtue: 'A complete concise expression of forgiveness and repentance.',
+  ),
+  'subhanallahil_azim': (
+    title: 'SubhanAllahil Azim',
+    meaning: 'Glory be to Allah, the Supreme.',
+    virtue: 'An easy tasbih of great reward.',
+  ),
+  'allahumma_salli_wa_sallim_nabiyyina': (
+    title: 'Allahumma salli wa sallim ala Nabiyyina Muhammad',
+    meaning: 'O Allah, send blessings and peace upon our Prophet Muhammad.',
+    virtue: 'A complete concise prayer of blessings and peace.',
+  ),
+  'la_ilaha_wahdahu': (
+    title: 'La ilaha illAllahu wahdahu la sharika lahu...',
+    meaning:
+        'None has the right to be worshipped but Allah alone without partner; to Him belong sovereignty and praise, and He is over all things omnipotent.',
+    virtue:
+        'Saying it 100 times a day equals freeing 10 slaves in reward (Bukhari & Muslim).',
+  ),
+  'four_beloved_words': (
+    title: 'SubhanAllahi walhamdulillahi wa la ilaha illAllahu wallahu Akbar',
+    meaning:
+        'Glory be to Allah, all praise be to Allah, none has the right to be worshipped but Allah, and Allah is the Greatest.',
+    virtue: 'The four most beloved words to Allah (Sahih Muslim).',
+  ),
+  'la_hawla_aliyyil_azim': (
+    title: 'La hawla wa la quwwata illa billahil Aliyyil Azim',
+    meaning:
+        'There is no might and no power except by Allah, the Most High, the Most Great.',
+    virtue: 'Full remembrance seeking strength, help, and serenity.',
+  ),
+  'kalimah_tayyibah': (
+    title: 'La ilaha illAllahu Muhammadur Rasulullah',
+    meaning: 'There is no god but Allah, Muhammad is the Messenger of Allah.',
+    virtue: 'Kalimah Tayyibah — the foundational testimony of faith.',
+  ),
+  'hasbunallah': (
+    title: 'HasbunAllahu wa ni\'mal Wakil',
+    meaning: 'Sufficient for us is Allah, and He is the best Disposer of affairs.',
+    virtue: 'A supplication of complete reliance on Allah (Al-Imran 3:173).',
+  ),
+  'dua_yunus': (
+    title: 'La ilaha illa Anta Subhanaka inni kuntu minaz-zalimin',
+    meaning:
+        'There is no deity except You; exalted are You. Indeed, I have been of the wrongdoers.',
+    virtue: 'Supplication for relief from distress and hardship (Al-Anbiya 21:87).',
+  ),
+  'astaghfirullah_ghafur_rahim': (
+    title: 'Astaghfirullah innAllaha Ghafurur Rahim',
+    meaning:
+        'I seek forgiveness from Allah; surely Allah is Oft-Forgiving, Most Merciful.',
+    virtue: 'Heartfelt remembrance of repentance and mercy.',
+  ),
+  'allahummaghfirli': (
+    title: 'Allahummaghfir li',
+    meaning: 'O Allah, forgive me.',
+    virtue: 'A short, direct supplication for forgiveness.',
+  ),
+  'rabbighfirli_warhamni': (
+    title: 'Rabbighfir li warhamni',
+    meaning: 'My Lord, forgive me and have mercy upon me.',
+    virtue: 'Seeking both forgiveness and Allah\'s mercy.',
+  ),
+  'alhamdulillah_ala_kulli_hal': (
+    title: 'Alhamdulillahi ala kulli hal',
+    meaning: 'All praise is due to Allah in every condition.',
+    virtue: 'Expressing gratitude in both ease and hardship.',
+  ),
+  'allahumma_ajirni': (
+    title: 'Allahumma ajirni minan-nar',
+    meaning: 'O Allah, protect me from the Hellfire.',
+    virtue: 'Sunnah to recite 7 times after Fajr and Maghrib (Abu Dawud).',
+  ),
+  'ya_muqallibal_qulub': (
+    title: 'Ya Muqallibal qulub, thabbit qalbi ala dinik',
+    meaning: 'O Turner of hearts, keep my heart firm upon Your religion.',
+    virtue: 'Frequent supplication of the Prophet (Jami at-Tirmidhi).',
+  ),
+  'ya_hayyu_ya_qayyum': (
+    title: 'Ya Hayyu Ya Qayyum bi-rahmatika astaghith',
+    meaning: 'O Ever-Living, O Sustainer, in Your mercy I seek relief.',
+    virtue: 'Seeking Allah\'s help during hardship and distress.',
+  ),
+  'ya_zal_jalali': (
+    title: 'Ya Dhal-Jalali wal-Ikram',
+    meaning: 'O Possessor of Majesty and Honor.',
+    virtue: 'Encouraged to invoke consistently in supplication (at-Tirmidhi).',
+  ),
+  'rabbi_inni_lima_anzalta': (
+    title: 'Rabbi inni lima anzalta ilayya min khayrin faqir',
+    meaning:
+        'My Lord, indeed I am, for whatever good You would send down to me, in need.',
+    virtue: 'Supplication for goodness and lawful provision (Al-Qasas 28:24).',
+  ),
+  'ya_hannan_ya_mannan': (
+    title: 'Ya Hannan, Ya Mannan',
+    meaning: 'O Most Compassionate, O Bestower of Favors.',
+    virtue: 'Calling upon Allah for mercy and grace.',
+  ),
+};
+
+const String kFatemiComboTitleEn = 'Tasbih Fatimi';
+
+const Map<String, String> kPresetAlarmTitleEn = {
+  'preset_morning': 'Morning Zikr',
+  'preset_evening': 'Evening Zikr',
+  'preset_night': 'Night Zikr',
+};
+
+const String kAppVersionEn = 'Version 1.9.1';
+const String kAboutDescriptionEn =
+    'A non-profit, personal offline-first project built without ads or monetization so anyone can track daily, weekly, and monthly Zikr effortlessly.';
+
+const List<ChangelogRelease> kChangelogReleasesEn = [
+  ChangelogRelease(
+    version: 'Version 1.9.1',
+    isNew: true,
+    items: [
+      'Faster, lighter offline storage and instant counting without sluggish sync.',
+      'Monthly Heatmap, CSV Export, Summary Cards, Pure Black OLED theme, Per-Tap Haptics, Home Widget, and Full English UI support.',
+      'Clean local backup across Hive boxes for reliability.',
+    ],
+  ),
+  ChangelogRelease(
+    version: 'Version 1.8',
+    items: [
+      'Zikr Sets (Combos): recite sequential sets like Tasbih Fatimi (33+33+34) with automatic step advancement.',
+      'Interactive 3D matte Tasbih strand and Tap Circle modes with Focus screen.',
+      'Reorder your Zikr list and combo steps by dragging.',
+    ],
+  ),
+];

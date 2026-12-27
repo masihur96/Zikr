@@ -122,9 +122,13 @@ class ZikrFormatters {
     );
   }
 
-  /// Formats [date] in Bengali month name + localized year (e.g. `ডিসেম্বর ২০২৬`).
-  static String formatMonthYear(DateTime date, bool useBengali) {
-    return '${monthNameBn(date.month)} ${localizeDigits(date.year.toString(), useBengali)}';
+  /// Formats [date] in Bengali or English month name + localized year (e.g. `ডিসেম্বর ২০২৬` / `December 2026`).
+  static String formatMonthYear(
+    DateTime date,
+    bool useBengali, {
+    bool english = false,
+  }) {
+    return '${monthName(date.month, english: english)} ${localizeDigits(date.year.toString(), useBengali)}';
   }
 
   /// Formats a compact integer for tight heatmap cells (e.g. `১৪৪`, `১.২k`).
@@ -143,6 +147,41 @@ class ZikrFormatters {
       return '"${value.replaceAll('"', '""')}"';
     }
     return value;
+  }
+
+  /// Returns month name (`1..12`) in Bengali or English.
+  static String monthName(int month, {bool english = false}) {
+    if (english) {
+      switch (month) {
+        case DateTime.january:
+          return 'January';
+        case DateTime.february:
+          return 'February';
+        case DateTime.march:
+          return 'March';
+        case DateTime.april:
+          return 'April';
+        case DateTime.may:
+          return 'May';
+        case DateTime.june:
+          return 'June';
+        case DateTime.july:
+          return 'July';
+        case DateTime.august:
+          return 'August';
+        case DateTime.september:
+          return 'September';
+        case DateTime.october:
+          return 'October';
+        case DateTime.november:
+          return 'November';
+        case DateTime.december:
+          return 'December';
+        default:
+          return '';
+      }
+    }
+    return monthNameBn(month);
   }
 
   /// Returns Bengali month name for `1..12`.
@@ -188,6 +227,31 @@ class ZikrFormatters {
     return '${formatDayMonth(days.first, useBengali)} – ${formatDayMonth(days.last, useBengali)}';
   }
 
+  /// Returns short weekday name in Bengali (`শনি` .. `শুক্র`) or English (`Sat` .. `Fri`).
+  static String weekdayShort(int dartWeekday, {bool english = false}) {
+    if (english) {
+      switch (dartWeekday) {
+        case DateTime.saturday:
+          return 'Sat';
+        case DateTime.sunday:
+          return 'Sun';
+        case DateTime.monday:
+          return 'Mon';
+        case DateTime.tuesday:
+          return 'Tue';
+        case DateTime.wednesday:
+          return 'Wed';
+        case DateTime.thursday:
+          return 'Thu';
+        case DateTime.friday:
+          return 'Fri';
+        default:
+          return '';
+      }
+    }
+    return weekdayShortBn(dartWeekday);
+  }
+
   /// Returns short Bengali weekday name (`শনি` .. `শুক্র`).
   static String weekdayShortBn(int dartWeekday) {
     switch (dartWeekday) {
@@ -211,15 +275,20 @@ class ZikrFormatters {
   }
 
   /// Formats 24-hour [hour]:[minute] in natural Bengali or 12-hour AM/PM text.
-  static String formatTime(int hour, int minute, bool useBengali) {
+  static String formatTime(
+    int hour,
+    int minute,
+    bool useBengali, {
+    bool english = false,
+  }) {
     final h = hour.clamp(0, 23);
     final m = minute.clamp(0, 59);
     final h12 = (h % 12 == 0) ? 12 : (h % 12);
     final minStr = m.toString().padLeft(2, '0');
 
-    if (!useBengali) {
+    if (english || !useBengali) {
       final period = h < 12 ? 'AM' : 'PM';
-      return '$h12:$minStr $period';
+      return localizeDigits('$h12:$minStr $period', useBengali);
     }
 
     final String periodBn;
@@ -241,11 +310,14 @@ class ZikrFormatters {
     return localizeDigits('$periodBn $h12:$minStr', true);
   }
 
-  /// Formats a Saturday-first list of weekday numbers as `প্রতিদিন` or `শনি, সোম`.
-  static String formatRepeatDays(List<int> repeatDays) {
+  /// Formats a Saturday-first list of weekday numbers as `প্রতিদিন`/`Daily` or short days.
+  static String formatRepeatDays(
+    List<int> repeatDays, {
+    bool english = false,
+  }) {
     final unique = repeatDays.where((d) => d >= 1 && d <= 7).toSet();
     if (unique.isEmpty || unique.length >= 7) {
-      return 'প্রতিদিন';
+      return english ? 'Daily' : 'প্রতিদিন';
     }
     const order = [
       DateTime.saturday,
@@ -258,7 +330,7 @@ class ZikrFormatters {
     ];
     return [
       for (final d in order)
-        if (unique.contains(d)) weekdayShortBn(d),
+        if (unique.contains(d)) weekdayShort(d, english: english),
     ].join(', ');
   }
 }

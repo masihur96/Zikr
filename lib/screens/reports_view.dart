@@ -20,6 +20,7 @@ class ReportsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.zikrColors;
     final ctrl = controller;
+    final s = ctrl.tr;
     final range = ctrl.reportRange;
 
     final totalCount = ctrl.rangeTotal(range);
@@ -45,7 +46,7 @@ class ReportsView extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'হিসাব ও রিপোর্ট',
+                  s.reportsTitle,
                   style: TextStyle(
                     fontSize: 19,
                     fontWeight: FontWeight.w700,
@@ -66,9 +67,12 @@ class ReportsView extends StatelessWidget {
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
-                child: const Text(
-                  '+ আগের দিন',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                child: Text(
+                  s.addPastDayBtn,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -81,7 +85,7 @@ class ReportsView extends StatelessWidget {
               Expanded(
                 child: _ReportActionPill(
                   icon: Icons.download_rounded,
-                  label: 'CSV এক্সপোর্ট',
+                  label: s.csvExportBtn,
                   onTap: () => showCsvExportSheet(context, ctrl),
                 ),
               ),
@@ -89,7 +93,7 @@ class ReportsView extends StatelessWidget {
               Expanded(
                 child: _ReportActionPill(
                   icon: Icons.share_outlined,
-                  label: 'সামারি কার্ড',
+                  label: s.summaryCardBtn,
                   onTap: () => showSummaryCardSheet(context, ctrl),
                 ),
               ),
@@ -107,27 +111,27 @@ class ReportsView extends StatelessWidget {
             child: Row(
               children: [
                 _RangeTab(
-                  label: 'আজকে',
+                  label: s.today,
                   selected: range == ReportRange.today,
                   onTap: () => ctrl.setReportRange(ReportRange.today),
                 ),
                 _RangeTab(
-                  label: 'এই সপ্তাহ',
+                  label: s.thisWeekTab,
                   selected: range == ReportRange.thisWeek,
                   onTap: () => ctrl.setReportRange(ReportRange.thisWeek),
                 ),
                 _RangeTab(
-                  label: 'গত সপ্তাহ',
+                  label: s.lastWeekTab,
                   selected: range == ReportRange.lastWeek,
                   onTap: () => ctrl.setReportRange(ReportRange.lastWeek),
                 ),
                 _RangeTab(
-                  label: 'এই মাস',
+                  label: s.thisMonthTab,
                   selected: range == ReportRange.thisMonth,
                   onTap: () => ctrl.setReportRange(ReportRange.thisMonth),
                 ),
                 _RangeTab(
-                  label: 'সব সময়',
+                  label: s.allTimeTab,
                   selected: range == ReportRange.allTime,
                   onTap: () => ctrl.setReportRange(ReportRange.allTime),
                 ),
@@ -140,13 +144,13 @@ class ReportsView extends StatelessWidget {
           Row(
             children: [
               _KpiCard(
-                label: 'মোট জিকির',
-                value: '${ctrl.fmtInt(totalCount)} বার',
+                label: s.totalZikrKpi,
+                value: s.timesCount(ctrl.fmtInt(totalCount)),
               ),
               const SizedBox(width: 10),
               _KpiCard(
-                label: 'প্রতিদিনের গড়',
-                value: '${ctrl.fmtAvg(avg)} / দিন',
+                label: s.dailyAvgKpi,
+                value: s.perDayAvg(ctrl.fmtAvg(avg)),
               ),
             ],
           ),
@@ -163,7 +167,7 @@ class ReportsView extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'টানা পড়েছেন: ${ctrl.fmtInt(ctrl.currentStreakDays)} দিন',
+                    s.streakDaysText(ctrl.fmtInt(ctrl.currentStreakDays)),
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -178,8 +182,20 @@ class ReportsView extends StatelessWidget {
                 Expanded(
                   child: Text(
                     range == ReportRange.thisMonth
-                        ? 'সক্রিয়: ${ctrl.fmtInt(ctrl.monthActiveDaysCount(ctrl.effectiveReportMonth))}/${ctrl.fmtInt(ZikrFormatters.daysInMonth(ctrl.effectiveReportMonth.year, ctrl.effectiveReportMonth.month))} দিন'
-                        : 'সেরা দিন: ${ctrl.fmtInt(ctrl.bestDayTotal)}',
+                        ? s.activeDaysRatio(
+                            ctrl.fmtInt(
+                              ctrl.monthActiveDaysCount(
+                                ctrl.effectiveReportMonth,
+                              ),
+                            ),
+                            ctrl.fmtInt(
+                              ZikrFormatters.daysInMonth(
+                                ctrl.effectiveReportMonth.year,
+                                ctrl.effectiveReportMonth.month,
+                              ),
+                            ),
+                          )
+                        : s.bestDayText(ctrl.fmtInt(ctrl.bestDayTotal)),
                     textAlign: TextAlign.end,
                     style: TextStyle(
                       fontSize: 13,
@@ -202,8 +218,8 @@ class ReportsView extends StatelessWidget {
             _WeeklyBarChartCard(
               controller: ctrl,
               title: range == ReportRange.lastWeek
-                  ? 'গত সপ্তাহের হিসাব'
-                  : 'সপ্তাহের হিসাব',
+                  ? s.lastWeekChartTitle
+                  : s.weekChartTitle,
               weekRangeLabel: weekRangeLabel,
               bars: weekBars,
             ),
@@ -485,7 +501,10 @@ class _WeeklyBarChartCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            ZikrFormatters.weekdayShortBn(date.weekday),
+                            ZikrFormatters.weekdayShort(
+                              date.weekday,
+                              english: controller.isEnglish,
+                            ),
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight:
@@ -533,7 +552,7 @@ class _AllTimeWeeksChartCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'গত ৪ সপ্তাহের হিসাব',
+                  controller.tr.fourWeeksChartTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -545,7 +564,7 @@ class _AllTimeWeeksChartCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                '৪ সপ্তাহ',
+                controller.tr.fourWeeksBadge,
                 style: TextStyle(fontSize: 12, color: colors.textMuted),
               ),
             ],
@@ -580,9 +599,9 @@ class _AllTimeWeeksChartCard extends StatelessWidget {
                   controller.useBengaliDigits,
                 );
                 final shortLabel = isCurrentWeek
-                    ? 'এই সপ্তাহ'
+                    ? controller.tr.thisWeekShort
                     : (i == weeks.length - 2
-                        ? 'গত সপ্তাহ'
+                        ? controller.tr.lastWeekShort
                         : ZikrFormatters.formatDayMonth(
                             entry.weekStart,
                             controller.useBengaliDigits,
@@ -677,7 +696,7 @@ class _ZikrBreakdownCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'কোন জিকির কতবার',
+                  controller.tr.breakdownTitle,
                   style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
@@ -695,8 +714,8 @@ class _ZikrBreakdownCard extends StatelessWidget {
                   ),
                   child: Text(
                     controller.reportShowAllZikrs
-                        ? 'শুধু পড়াগুলো'
-                        : 'সব দেখান',
+                        ? controller.tr.showOnlyRead
+                        : controller.tr.showAll,
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -712,7 +731,7 @@ class _ZikrBreakdownCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 18),
               child: Text(
-                'এই সময়ে এখনো কোনো জিকির গণনা করা হয়নি।',
+                controller.tr.emptyBreakdown,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: colors.textMuted),
               ),
@@ -721,7 +740,7 @@ class _ZikrBreakdownCard extends StatelessWidget {
             for (var i = 0; i < rows.length; i++) ...[
               if (i > 0) const SizedBox(height: 11),
               _BreakdownRow(
-                title: rows[i].zikr.titleBn,
+                title: controller.zikrTitle(rows[i].zikr),
                 countText: controller.fmtInt(rows[i].count),
                 fraction: rows[i].count > 0 && topCount > 0
                     ? math.max(0.04, rows[i].count / topCount)
@@ -842,7 +861,7 @@ class _DailyHistoryCardState extends State<_DailyHistoryCard> {
             children: [
               Expanded(
                 child: Text(
-                  'দৈনিক হিসাব',
+                  ctrl.tr.dailyHistoryTitle,
                   style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
@@ -861,8 +880,10 @@ class _DailyHistoryCardState extends State<_DailyHistoryCard> {
                     ),
                     child: Text(
                       _showAll
-                          ? 'কম দেখান'
-                          : 'সব দেখান (${ctrl.fmtInt(dates.length)})',
+                          ? ctrl.tr.showLess
+                          : ctrl.tr.showAllWithCount(
+                              ctrl.fmtInt(dates.length),
+                            ),
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -878,7 +899,7 @@ class _DailyHistoryCardState extends State<_DailyHistoryCard> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
               child: Text(
-                'এই সময়ে কোনো দিনের হিসাব নেই।',
+                ctrl.tr.emptyDailyHistory,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: colors.textMuted),
               ),
@@ -900,9 +921,13 @@ class _DailyHistoryCardState extends State<_DailyHistoryCard> {
     DateTime date,
     String todayKey,
   ) {
+    final s = ctrl.tr;
     final isToday = ZikrFormatters.dateKey(date) == todayKey;
     final dateText = ctrl.fmtDigits('${date.day}/${date.month}/${date.year}');
-    final weekday = ZikrFormatters.weekdayShortBn(date.weekday);
+    final weekday = ZikrFormatters.weekdayShort(
+      date.weekday,
+      english: ctrl.isEnglish,
+    );
     final total = ctrl.dayTotal(date);
     final entryCount = ctrl.breakdownForDate(date).length;
 
@@ -943,7 +968,7 @@ class _DailyHistoryCardState extends State<_DailyHistoryCard> {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            'আজ',
+                            s.todayShort,
                             style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
@@ -956,7 +981,10 @@ class _DailyHistoryCardState extends State<_DailyHistoryCard> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${ctrl.fmtInt(entryCount)}টি জিকির · ${ctrl.fmtInt(total)} বার',
+                    s.dayEntrySummary(
+                      ctrl.fmtInt(entryCount),
+                      ctrl.fmtInt(total),
+                    ),
                     style: TextStyle(
                       fontSize: 12,
                       color: colors.textMuted,
@@ -966,7 +994,7 @@ class _DailyHistoryCardState extends State<_DailyHistoryCard> {
               ),
             ),
             IconButton(
-              tooltip: 'এডিট',
+              tooltip: s.editTooltip,
               onPressed: () => showDayLogDetailSheet(context, ctrl, date),
               icon: Icon(
                 Icons.edit_outlined,
@@ -975,14 +1003,13 @@ class _DailyHistoryCardState extends State<_DailyHistoryCard> {
               ),
             ),
             IconButton(
-              tooltip: 'এই দিনের হিসাব মুছুন',
+              tooltip: s.deleteDayTooltip,
               onPressed: () async {
                 final ok = await showZikrConfirmDialog(
                   context,
-                  title: 'এই দিনের হিসাব মুছবেন?',
-                  message:
-                      '$dateText তারিখের মোট ${ctrl.fmtInt(total)} বারের হিসাব মুছে যাবে।',
-                  confirmLabel: 'হ্যাঁ, মুছুন',
+                  title: s.deleteDayTitle,
+                  message: s.deleteDayMsg(dateText, ctrl.fmtInt(total)),
+                  confirmLabel: s.confirmDeleteBtn,
                 );
                 if (ok) {
                   await ctrl.deleteDayLogs(date);

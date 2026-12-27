@@ -21,8 +21,8 @@ class VibrationToggleButton extends StatelessWidget {
 
     return Tooltip(
       message: enabled
-          ? 'ভাইব্রেশন চালু (বন্ধ করতে ট্যাপ করুন)'
-          : 'ভাইব্রেশন বন্ধ (চালু করতে ট্যাপ করুন)',
+          ? controller.tr.vibrationOnTooltip
+          : controller.tr.vibrationOffTooltip,
       child: Material(
         color: enabled ? colors.accent : colors.surface,
         shape: const CircleBorder(),

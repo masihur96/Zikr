@@ -2,9 +2,11 @@ enum CounterStyle { tasbih, circle }
 
 enum TasbihSlideDir { down, up }
 
-enum ThemePreference { light, dark }
+enum ThemePreference { light, dark, oled }
 
 enum NumeralStyle { bengali, latin }
+
+enum AppLanguage { bn, en }
 
 enum ReportRange { today, thisWeek, lastWeek, thisMonth, allTime }
 

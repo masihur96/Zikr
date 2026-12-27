@@ -12,19 +12,35 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.lang.ref.WeakReference
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val VOLUME_CHANNEL = "com.example.zikr/volume_counter"
         private const val EXPORT_CHANNEL = "com.example.zikr/report_export"
+        private const val HOME_WIDGET_CHANNEL = "com.example.zikr/home_widget"
+
+        private var activeActivityRef: WeakReference<MainActivity>? = null
+        private var activeWidgetChannelRef: WeakReference<MethodChannel>? = null
+
+        fun notifyWidgetUpdated() {
+            val activity = activeActivityRef?.get() ?: return
+            val channel = activeWidgetChannelRef?.get() ?: return
+            activity.runOnUiThread {
+                channel.invokeMethod("onWidgetUpdated", null)
+            }
+        }
     }
 
     private var volumeChannel: MethodChannel? = null
+    private var widgetChannel: MethodChannel? = null
     private var volumeCountingActive: Boolean = false
     private var countOnVolumeDown: Boolean = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        activeActivityRef = WeakReference(this)
+
         volumeChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             VOLUME_CHANNEL,
@@ -39,6 +55,31 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+
+        widgetChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            HOME_WIDGET_CHANNEL,
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "updateWidgetState" -> {
+                        val args = call.arguments as? Map<*, *>
+                        if (args == null) {
+                            result.error("INVALID_ARGS", "Expected map arguments", null)
+                            return@setMethodCallHandler
+                        }
+                        ZikrHomeWidgetProvider.saveSnapshotFromFlutter(applicationContext, args)
+                        result.success(null)
+                    }
+                    "consumePendingIncrements" -> {
+                        val list = ZikrHomeWidgetProvider.consumePendingIncrements(applicationContext)
+                        result.success(list)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        activeWidgetChannelRef = WeakReference(widgetChannel)
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -178,8 +219,23 @@ class MainActivity : FlutterActivity() {
         return super.onKeyUp(keyCode, event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (ZikrHomeWidgetProvider.hasPendingIncrements(applicationContext)) {
+            widgetChannel?.invokeMethod("onWidgetUpdated", null)
+        }
+    }
+
     override fun onPause() {
         volumeCountingActive = false
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (activeActivityRef?.get() === this) {
+            activeActivityRef = null
+            activeWidgetChannelRef = null
+        }
+        super.onDestroy()
     }
 }
