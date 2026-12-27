@@ -255,6 +255,58 @@ class _FocusScreenState extends State<FocusScreen>
                         ],
                       ),
               ),
+
+              // Eyes-Free Volume Button Counting Pill inside Focus Mode
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: Material(
+                  color: ctrl.volumeButtonCounting
+                      ? colors.accent
+                      : colors.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    onTap: ctrl.toggleVolumeButtonCounting,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            ctrl.volumeButtonCounting
+                                ? Icons.volume_up_rounded
+                                : Icons.volume_off_rounded,
+                            size: 16,
+                            color: ctrl.volumeButtonCounting
+                                ? colors.accentText
+                                : colors.textMuted,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              ctrl.volumeButtonCounting
+                                  ? 'ভলিউম গণনা চালু (${ctrl.volumeDownCounts ? 'Up / Down' : 'Up'})'
+                                  : 'ভলিউম বাটনে গণনা (Eyes-Free)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: ctrl.volumeButtonCounting
+                                    ? colors.accentText
+                                    : colors.textMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
         ),

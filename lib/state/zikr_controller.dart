@@ -9,7 +9,24 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../data/default_zikrs.dart';
 import '../data/zikr_hive_store.dart';
 import '../models/zikr_models.dart';
+import '../services/volume_button_service.dart';
+import '../services/zikr_alarm_service.dart';
 import '../utils/formatters.dart';
+
+/// In-app prompt shown when the user opens a Zikr from a triggered alarm notification.
+class ActiveAlarmSnoozePrompt {
+  const ActiveAlarmSnoozePrompt({
+    required this.title,
+    required this.targetTitle,
+    required this.payloadJson,
+    required this.snoozeMinutes,
+  });
+
+  final String title;
+  final String targetTitle;
+  final String payloadJson;
+  final int snoozeMinutes;
+}
 
 /// Kinds of tactile vibration feedback triggered by [ZikrController].
 enum ZikrVibrationKind {
@@ -30,15 +47,27 @@ class ZikrController extends ChangeNotifier {
     DateTime Function()? clock,
     bool enablePlatformPlugins = true,
     FutureOr<void> Function(ZikrVibrationKind kind)? onVibrate,
+    ZikrAlarmScheduler? alarmScheduler,
+    VolumeButtonListener? volumeListener,
   })  : _store = store,
         _clock = clock ?? DateTime.now,
         _enablePlatformPlugins = enablePlatformPlugins,
-        _onVibrate = onVibrate;
+        _onVibrate = onVibrate,
+        _alarmScheduler = alarmScheduler ??
+            (enablePlatformPlugins ? LocalZikrAlarmScheduler() : null),
+        _volumeListener = volumeListener ??
+            (enablePlatformPlugins ? PlatformVolumeButtonListener() : null) {
+    _initVolumeListener();
+  }
 
   ZikrHiveStore? _store;
   final DateTime Function() _clock;
   final bool _enablePlatformPlugins;
   final FutureOr<void> Function(ZikrVibrationKind kind)? _onVibrate;
+  final ZikrAlarmScheduler? _alarmScheduler;
+  final VolumeButtonListener? _volumeListener;
+  StreamSubscription<ZikrAlarmResponseEvent>? _alarmSub;
+  StreamSubscription<VolumeButtonDirection>? _volumeSub;
   bool? _hasVibratorCache;
 
   // Preferences
@@ -48,6 +77,8 @@ class ZikrController extends ChangeNotifier {
   TasbihSlideDir tasbihSlideDir = TasbihSlideDir.down;
   bool vibrationEnabled = true;
   bool keepScreenOn = false;
+  bool volumeButtonCounting = false;
+  bool volumeDownCounts = false;
 
   // Session / UI state
   bool hasStarted = false;
@@ -56,16 +87,19 @@ class ZikrController extends ChangeNotifier {
   int currentTabIndex = 0; // 0 = Counter, 1 = Reports
   ReportRange reportRange = ReportRange.thisWeek;
   bool reportShowAllZikrs = false;
+  bool _volumeRouteActive = true;
+  bool _appForegroundActive = true;
 
   // Local profile (optional offline profile)
   LocalUserProfile? currentUser;
   final Map<String, LocalUserProfile> _registeredProfiles = {};
 
-  // Zikrs & Combos
+  // Zikrs & Combos & Alarms
   List<ZikrItem> customZikrs = [];
   List<String> zikrOrder = kBuiltinZikrs.map((z) => z.key).toList();
   Set<String> hiddenBuiltinKeys = {};
   List<ZikrCombo> customCombos = [];
+  List<ZikrAlarm> alarms = List<ZikrAlarm>.from(kDefaultZikrAlarms);
 
   // Active counting state
   String activeZikrKey = kBuiltinZikrs.first.key;
@@ -86,22 +120,83 @@ class ZikrController extends ChangeNotifier {
   int _targetPulseRevision = 0;
   String? _completedComboTitle;
   int _completedComboRevision = 0;
+  ActiveAlarmSnoozePrompt? activeSnoozePrompt;
 
   DateTime get now => _clock();
   bool get useBengaliDigits => numeralStyle == NumeralStyle.bengali;
   bool get isDarkMode => themePreference == ThemePreference.dark;
   bool get isGuest => currentUser == null;
+  int get enabledAlarmCount => alarms.where((a) => a.enabled).length;
+  bool get isVolumeCountingActive =>
+      volumeButtonCounting &&
+      hasStarted &&
+      _volumeRouteActive &&
+      _appForegroundActive &&
+      (focusModeOpen || currentTabIndex == 0);
   int get toastRevision => _toastRevision;
   int get targetPulseRevision => _targetPulseRevision;
   String? get completedComboTitle => _completedComboTitle;
   int get completedComboRevision => _completedComboRevision;
 
-  /// Initializes state from Hive local storage.
+  /// Initializes state from Hive local storage and notification scheduler.
   Future<void> init() async {
     _store ??= await ZikrHiveStore.open();
     _loadFromStore();
     await _syncWakelock();
+    await _initAlarms();
+    await _syncVolumeButtonConfig();
     notifyListeners();
+  }
+
+  void _initVolumeListener() {
+    final listener = _volumeListener;
+    if (listener == null) return;
+    _volumeSub?.cancel();
+    _volumeSub = listener.presses.listen(_handleVolumePress);
+  }
+
+  void _handleVolumePress(VolumeButtonDirection dir) {
+    if (!isVolumeCountingActive) return;
+    if (dir == VolumeButtonDirection.down && !volumeDownCounts) return;
+    unawaited(applyDelta(1));
+  }
+
+  Future<void> _syncVolumeButtonConfig() async {
+    final listener = _volumeListener;
+    if (listener == null) return;
+    await listener.updateConfig(
+      active: isVolumeCountingActive,
+      countOnVolumeDown: volumeDownCounts,
+    );
+  }
+
+  Future<void> _initAlarms() async {
+    final scheduler = _alarmScheduler;
+    if (scheduler == null) return;
+    try {
+      await scheduler.init();
+      await _alarmSub?.cancel();
+      _alarmSub = scheduler.responses.listen((event) {
+        unawaited(handleAlarmResponse(event));
+      });
+      await _syncAlarmsToPlatform();
+      final launchPayload = await scheduler.getLaunchPayload();
+      if (launchPayload != null && launchPayload.isNotEmpty) {
+        await handleAlarmResponse(
+          ZikrAlarmResponseEvent(payload: launchPayload),
+        );
+      }
+    } catch (_) {
+      // Fail gracefully on unsupported hosts/platforms
+    }
+  }
+
+  @override
+  void dispose() {
+    _alarmSub?.cancel();
+    _volumeSub?.cancel();
+    _volumeListener?.dispose();
+    super.dispose();
   }
 
   void _loadFromStore() {
@@ -119,6 +214,8 @@ class ZikrController extends ChangeNotifier {
     tasbihSlideDir = state.tasbihSlideDir;
     vibrationEnabled = state.vibrationEnabled;
     keepScreenOn = state.keepScreenOn;
+    volumeButtonCounting = state.volumeButtonCounting;
+    volumeDownCounts = state.volumeDownCounts;
     currentUser = state.currentUser;
 
     _registeredProfiles
@@ -131,6 +228,9 @@ class ZikrController extends ChangeNotifier {
     }
     hiddenBuiltinKeys = Set<String>.from(state.hiddenBuiltinKeys);
     customCombos = List<ZikrCombo>.from(state.customCombos);
+    alarms = state.hasStoredAlarms
+        ? List<ZikrAlarm>.from(state.alarms)
+        : List<ZikrAlarm>.from(kDefaultZikrAlarms);
 
     activeZikrKey = state.activeZikrKey ?? kBuiltinZikrs.first.key;
     activeComboKey = state.activeComboKey;
@@ -184,6 +284,20 @@ class ZikrController extends ChangeNotifier {
         _alignComboProgress(combo);
       }
     }
+
+    // Ensure every alarm points to an existing Zikr or Combo.
+    final fallbackZikrKey = activeZikrs.first.key;
+    alarms = [
+      for (final alarm in alarms)
+        if (alarm.targetType == 'combo')
+          (findCombo(alarm.targetKey) != null
+              ? alarm
+              : alarm.copyWith(targetType: 'zikr', targetKey: fallbackZikrKey))
+        else
+          (allKeys.contains(alarm.targetKey)
+              ? alarm
+              : alarm.copyWith(targetType: 'zikr', targetKey: fallbackZikrKey)),
+    ];
   }
 
   void _alignComboProgress(ZikrCombo combo) {
@@ -207,6 +321,8 @@ class ZikrController extends ChangeNotifier {
       tasbihSlideDir: tasbihSlideDir,
       vibrationEnabled: vibrationEnabled,
       keepScreenOn: keepScreenOn,
+      volumeButtonCounting: volumeButtonCounting,
+      volumeDownCounts: volumeDownCounts,
       currentUser: currentUser,
       customZikrs: customZikrs,
       zikrOrder: zikrOrder,
@@ -216,6 +332,7 @@ class ZikrController extends ChangeNotifier {
       activeComboKey: activeComboKey,
       comboStepIndex: comboStepIndex,
       comboStepProgress: comboStepProgress,
+      alarms: alarms,
     );
   }
 
@@ -452,6 +569,19 @@ class ZikrController extends ChangeNotifier {
       for (final day in ZikrFormatters.weekDates(chartWeekAnchor))
         MapEntry(day, dayTotal(day)),
     ];
+  }
+
+  /// Returns 4 Saturday–Friday week totals leading up to [now] for the `সব সময়` trend chart.
+  List<({DateTime weekStart, int total})> get recentFourWeekBars {
+    final currentStart = ZikrFormatters.weekStartSaturday(now);
+    return List.generate(4, (i) {
+      final start = currentStart.subtract(Duration(days: (3 - i) * 7));
+      var sum = 0;
+      for (final d in ZikrFormatters.weekDates(start)) {
+        sum += dayTotal(d);
+      }
+      return (weekStart: start, total: sum);
+    });
   }
 
   List<ZikrBreakdownEntry> breakdownForRange(
@@ -1058,12 +1188,26 @@ class ZikrController extends ChangeNotifier {
   void setTabIndex(int index) {
     if (index < 0 || index > 1) return;
     currentTabIndex = index;
+    unawaited(_syncVolumeButtonConfig());
     notifyListeners();
   }
 
   void setFocusMode(bool open) {
     focusModeOpen = open;
+    unawaited(_syncVolumeButtonConfig());
     notifyListeners();
+  }
+
+  void setVolumeRouteActive(bool active) {
+    if (_volumeRouteActive == active) return;
+    _volumeRouteActive = active;
+    unawaited(_syncVolumeButtonConfig());
+  }
+
+  void setAppForegroundActive(bool active) {
+    if (_appForegroundActive == active) return;
+    _appForegroundActive = active;
+    unawaited(_syncVolumeButtonConfig());
   }
 
   void setReportRange(ReportRange range) {
@@ -1100,6 +1244,7 @@ class ZikrController extends ChangeNotifier {
     numeralStyle = style;
     notifyListeners();
     await _saveSettings();
+    await _syncAlarmsToPlatform();
   }
 
   Future<void> setCounterStyle(CounterStyle style) async {
@@ -1135,6 +1280,31 @@ class ZikrController extends ChangeNotifier {
     keepScreenOn = enabled;
     await _syncWakelock();
     notifyListeners();
+    await _saveSettings();
+  }
+
+  Future<void> setVolumeButtonCounting(bool enabled) async {
+    if (volumeButtonCounting == enabled) return;
+    volumeButtonCounting = enabled;
+    notifyListeners();
+    await _syncVolumeButtonConfig();
+    await _saveSettings();
+    showToast(
+      enabled
+          ? 'ভলিউম বাটনে গণনা চালু হয়েছে'
+          : 'ভলিউম বাটনে গণনা বন্ধ হয়েছে',
+    );
+  }
+
+  Future<void> toggleVolumeButtonCounting() async {
+    await setVolumeButtonCounting(!volumeButtonCounting);
+  }
+
+  Future<void> setVolumeDownCounts(bool enabled) async {
+    if (volumeDownCounts == enabled) return;
+    volumeDownCounts = enabled;
+    notifyListeners();
+    await _syncVolumeButtonConfig();
     await _saveSettings();
   }
 
@@ -1184,6 +1354,26 @@ class ZikrController extends ChangeNotifier {
     );
     showToast('কাস্টম জিকির আপডেট হয়েছে');
     await _saveSettings();
+    await _syncAlarmsToPlatform();
+  }
+
+  /// Returns custom combos impacted if custom Zikr [zikrKey] is deleted,
+  /// grouped into combos that keep >= 2 steps ([modified]) vs combos deleted ([removed]).
+  ({List<ZikrCombo> modified, List<ZikrCombo> removed})
+      impactedCombosForCustomZikr(String zikrKey) {
+    final modified = <ZikrCombo>[];
+    final removed = <ZikrCombo>[];
+    for (final combo in customCombos) {
+      if (!combo.steps.any((s) => s.zikrKey == zikrKey)) continue;
+      final remainingCount =
+          combo.steps.where((s) => s.zikrKey != zikrKey).length;
+      if (remainingCount < 2) {
+        removed.add(combo);
+      } else {
+        modified.add(combo);
+      }
+    }
+    return (modified: modified, removed: removed);
   }
 
   Future<void> deleteCustomZikr(String key) async {
@@ -1194,9 +1384,7 @@ class ZikrController extends ChangeNotifier {
     for (var i = 0; i < customCombos.length; i++) {
       final filtered =
           customCombos[i].steps.where((s) => s.zikrKey != key).toList();
-      if (filtered.length >= 2) {
-        customCombos[i] = customCombos[i].copyWith(steps: filtered);
-      }
+      customCombos[i] = customCombos[i].copyWith(steps: filtered);
     }
     customCombos.removeWhere((c) => c.steps.length < 2);
     _ensureIntegrity();
@@ -1209,6 +1397,7 @@ class ZikrController extends ChangeNotifier {
         _saveSettings(),
       ]);
     }
+    await _syncAlarmsToPlatform();
   }
 
   Future<void> reorderActiveZikrs(int oldIndex, int newIndex) async {
@@ -1292,6 +1481,7 @@ class ZikrController extends ChangeNotifier {
     }
     showToast('জিকির সেট আপডেট হয়েছে');
     await _saveSettings();
+    await _syncAlarmsToPlatform();
   }
 
   Future<void> deleteCustomCombo(String key) async {
@@ -1301,8 +1491,200 @@ class ZikrController extends ChangeNotifier {
       comboStepIndex = 0;
       comboStepProgress = [];
     }
+    _ensureIntegrity();
     notifyListeners();
     await _saveSettings();
+    await _syncAlarmsToPlatform();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Zikr Schedule & Alarms
+  // ---------------------------------------------------------------------------
+
+  String alarmTargetTitle(ZikrAlarm alarm) {
+    if (alarm.targetType == 'combo') {
+      final combo = findCombo(alarm.targetKey);
+      if (combo != null) return 'সেট: ${combo.titleBn}';
+    }
+    return getZikrByKey(alarm.targetKey).titleBn;
+  }
+
+  Future<void> _syncAlarmsToPlatform() async {
+    final scheduler = _alarmScheduler;
+    if (scheduler == null) return;
+    await scheduler.syncAlarms(
+      alarms: alarms,
+      targetTitleResolver: alarmTargetTitle,
+      useBengaliDigits: useBengaliDigits,
+    );
+  }
+
+  Future<ZikrAlarmPermissionStatus> getAlarmPermissionStatus() async {
+    final scheduler = _alarmScheduler;
+    if (scheduler == null) {
+      return const ZikrAlarmPermissionStatus(
+        notificationsGranted: true,
+        exactAlarmsGranted: true,
+        isAndroid: false,
+        isIos: false,
+      );
+    }
+    return scheduler.getPermissionStatus();
+  }
+
+  Future<bool> requestAlarmPermissions() async {
+    final scheduler = _alarmScheduler;
+    if (scheduler == null) return true;
+    return scheduler.requestPermissions();
+  }
+
+  Future<bool> requestExactAlarmsPermission() async {
+    final scheduler = _alarmScheduler;
+    if (scheduler == null) return true;
+    final granted = await scheduler.requestExactAlarmsPermission();
+    await _syncAlarmsToPlatform();
+    return granted;
+  }
+
+  Future<bool> toggleAlarmEnabled(String alarmId, bool enabled) async {
+    final idx = alarms.indexWhere((a) => a.id == alarmId);
+    if (idx == -1) return false;
+
+    if (enabled && _alarmScheduler != null) {
+      final granted = await _alarmScheduler.requestPermissions();
+      if (!granted) {
+        showToast('অ্যালার্ম চালু করতে নোটিফিকেশন অনুমতি দিন');
+        return false;
+      }
+    }
+
+    alarms[idx] = alarms[idx].copyWith(enabled: enabled);
+    notifyListeners();
+    await _saveSettings();
+    await _syncAlarmsToPlatform();
+    showToast(enabled ? 'জিকির অ্যালার্ম চালু হয়েছে' : 'জিকির অ্যালার্ম বন্ধ হয়েছে');
+    return true;
+  }
+
+  Future<bool> addAlarm(ZikrAlarm alarm) async {
+    var item = alarm;
+    if (item.enabled && _alarmScheduler != null) {
+      final granted = await _alarmScheduler.requestPermissions();
+      if (!granted) {
+        item = item.copyWith(enabled: false);
+        showToast('অনুমতি না থাকায় অ্যালার্ম বন্ধ অবস্থায় সেভ হয়েছে');
+      } else {
+        showToast('নতুন জিকির অ্যালার্ম সেভ হয়েছে');
+      }
+    } else {
+      showToast('নতুন জিকির অ্যালার্ম সেভ হয়েছে');
+    }
+    alarms = [...alarms, item];
+    _ensureIntegrity();
+    notifyListeners();
+    await _saveSettings();
+    await _syncAlarmsToPlatform();
+    return true;
+  }
+
+  Future<bool> updateAlarm(ZikrAlarm updated) async {
+    final idx = alarms.indexWhere((a) => a.id == updated.id);
+    if (idx == -1) return false;
+
+    var item = updated;
+    if (item.enabled && _alarmScheduler != null) {
+      final granted = await _alarmScheduler.requestPermissions();
+      if (!granted) {
+        item = item.copyWith(enabled: false);
+        showToast('নোটিফিকেশন অনুমতি না থাকায় অ্যালার্ম বন্ধ রাখা হয়েছে');
+      } else {
+        showToast('জিকির অ্যালার্ম আপডেট হয়েছে');
+      }
+    } else {
+      showToast('জিকির অ্যালার্ম আপডেট হয়েছে');
+    }
+    alarms[idx] = item;
+    _ensureIntegrity();
+    notifyListeners();
+    await _saveSettings();
+    await _syncAlarmsToPlatform();
+    return true;
+  }
+
+  Future<void> deleteAlarm(String alarmId) async {
+    alarms.removeWhere((a) => a.id == alarmId);
+    notifyListeners();
+    await _saveSettings();
+    await _syncAlarmsToPlatform();
+    showToast('জিকির অ্যালার্ম মুছে ফেলা হয়েছে');
+  }
+
+  Future<void> handleAlarmResponse(ZikrAlarmResponseEvent event) async {
+    final map = LocalZikrAlarmScheduler.decodePayload(event.payload);
+    if (map == null) return;
+
+    final snoozeMinutes =
+        ((map['snooze_minutes'] as num?)?.toInt() ?? 5).clamp(0, 60);
+
+    if (event.actionId == LocalZikrAlarmScheduler.actionSnooze) {
+      final minutes = snoozeMinutes > 0 ? snoozeMinutes : 5;
+      await _alarmScheduler?.scheduleSnooze(
+        payloadJson: event.payload,
+        minutes: minutes,
+        useBengaliDigits: useBengaliDigits,
+      );
+      activeSnoozePrompt = null;
+      showToast('${fmtInt(minutes)} মিনিট পর আবার জানানো হবে');
+      return;
+    }
+
+    final targetType = (map['target_type'] as String?) ?? 'zikr';
+    final targetKey = (map['target_key'] as String?) ?? activeZikrKey;
+    final title = (map['title'] as String?) ?? 'জিকির অ্যালার্ম';
+
+    hasStarted = true;
+    currentTabIndex = 0;
+    focusModeOpen = false;
+    unawaited(_syncVolumeButtonConfig());
+
+    if (targetType == 'combo' && findCombo(targetKey) != null) {
+      await selectCombo(targetKey);
+    } else if (allZikrsMap.containsKey(targetKey)) {
+      await selectZikr(targetKey);
+    } else {
+      await _saveSettings();
+    }
+
+    final resolvedTitle =
+        activeCombo != null ? 'সেট: ${activeCombo!.titleBn}' : currentZikr.titleBn;
+    activeSnoozePrompt = snoozeMinutes > 0
+        ? ActiveAlarmSnoozePrompt(
+            title: title,
+            targetTitle: resolvedTitle,
+            payloadJson: event.payload,
+            snoozeMinutes: snoozeMinutes,
+          )
+        : null;
+    notifyListeners();
+  }
+
+  Future<void> snoozeActivePrompt([int? overrideMinutes]) async {
+    final prompt = activeSnoozePrompt;
+    if (prompt == null) return;
+    final minutes = (overrideMinutes ?? prompt.snoozeMinutes).clamp(1, 60);
+    await _alarmScheduler?.scheduleSnooze(
+      payloadJson: prompt.payloadJson,
+      minutes: minutes,
+      useBengaliDigits: useBengaliDigits,
+    );
+    activeSnoozePrompt = null;
+    showToast('${fmtInt(minutes)} মিনিট পর আবার জানানো হবে');
+  }
+
+  void dismissSnoozePrompt() {
+    if (activeSnoozePrompt == null) return;
+    activeSnoozePrompt = null;
+    notifyListeners();
   }
 
   // ---------------------------------------------------------------------------
@@ -1313,6 +1695,7 @@ class ZikrController extends ChangeNotifier {
     hasStarted = true;
     currentUser = null;
     notifyListeners();
+    await _syncVolumeButtonConfig();
     await _saveSettings();
   }
 
@@ -1338,6 +1721,7 @@ class ZikrController extends ChangeNotifier {
     currentUser = profile;
     hasStarted = true;
     await _persistProfile(cleanEmail, profile);
+    await _syncVolumeButtonConfig();
     await _saveSettings();
     showToast('স্বাগতম, $cleanName!');
     return null;
@@ -1362,6 +1746,7 @@ class ZikrController extends ChangeNotifier {
     }
     currentUser = existing;
     hasStarted = true;
+    await _syncVolumeButtonConfig();
     await _saveSettings();
     showToast('লগইন সফল হয়েছে');
     return null;
@@ -1402,6 +1787,8 @@ class ZikrController extends ChangeNotifier {
     customZikrs.clear();
     customCombos.clear();
     hiddenBuiltinKeys.clear();
+    alarms = List<ZikrAlarm>.from(kDefaultZikrAlarms);
+    activeSnoozePrompt = null;
     zikrOrder = kBuiltinZikrs.map((z) => z.key).toList();
     activeZikrKey = kBuiltinZikrs.first.key;
     activeComboKey = null;
@@ -1414,5 +1801,6 @@ class ZikrController extends ChangeNotifier {
       await store.clearCountsAndTargets();
       await _saveSettings();
     }
+    await _alarmScheduler?.cancelAll();
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,11 +10,107 @@ import 'package:zikr/data/default_zikrs.dart';
 import 'package:zikr/data/zikr_hive_store.dart';
 import 'package:zikr/main.dart';
 import 'package:zikr/models/zikr_models.dart';
+import 'package:zikr/services/volume_button_service.dart';
+import 'package:zikr/services/zikr_alarm_service.dart';
 import 'package:zikr/state/zikr_controller.dart';
 import 'package:zikr/utils/formatters.dart';
 import 'package:zikr/widgets/tap_circle_counter.dart';
 import 'package:zikr/widgets/tasbih_bead_lane.dart';
 import 'package:zikr/widgets/vibration_toggle_button.dart';
+
+class _FakeVolumeButtonListener implements VolumeButtonListener {
+  final StreamController<VolumeButtonDirection> _ctrl =
+      StreamController<VolumeButtonDirection>.broadcast();
+  final List<({bool active, bool countOnVolumeDown})> configs = [];
+
+  void press(VolumeButtonDirection dir) => _ctrl.add(dir);
+
+  @override
+  Stream<VolumeButtonDirection> get presses => _ctrl.stream;
+
+  @override
+  Future<void> updateConfig({
+    required bool active,
+    required bool countOnVolumeDown,
+  }) async {
+    configs.add((active: active, countOnVolumeDown: countOnVolumeDown));
+  }
+
+  @override
+  Future<void> dispose() => _ctrl.close();
+}
+
+class _FakeAlarmScheduler implements ZikrAlarmScheduler {
+  _FakeAlarmScheduler({
+    this.exactAlarmsGranted = true,
+    this.launchPayload,
+  });
+
+  bool notificationsGranted = true;
+  bool exactAlarmsGranted;
+  String? launchPayload;
+
+  final StreamController<ZikrAlarmResponseEvent> _controller =
+      StreamController<ZikrAlarmResponseEvent>.broadcast();
+  final List<List<ZikrAlarm>> syncedSnapshots = [];
+  final List<({String payloadJson, int minutes})> snoozes = [];
+  int cancelAllCalls = 0;
+
+  void emitResponse(ZikrAlarmResponseEvent event) => _controller.add(event);
+
+  @override
+  Stream<ZikrAlarmResponseEvent> get responses => _controller.stream;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<String?> getLaunchPayload() async => launchPayload;
+
+  @override
+  Future<ZikrAlarmPermissionStatus> getPermissionStatus() async {
+    return ZikrAlarmPermissionStatus(
+      notificationsGranted: notificationsGranted,
+      exactAlarmsGranted: exactAlarmsGranted,
+      isAndroid: true,
+      isIos: false,
+    );
+  }
+
+  @override
+  Future<bool> requestPermissions() async => notificationsGranted;
+
+  @override
+  Future<bool> requestExactAlarmsPermission() async {
+    exactAlarmsGranted = true;
+    return true;
+  }
+
+  @override
+  Future<void> syncAlarms({
+    required List<ZikrAlarm> alarms,
+    required String Function(ZikrAlarm alarm) targetTitleResolver,
+    required bool useBengaliDigits,
+  }) async {
+    syncedSnapshots.add(List<ZikrAlarm>.from(alarms));
+  }
+
+  @override
+  Future<void> scheduleSnooze({
+    required String payloadJson,
+    required int minutes,
+    required bool useBengaliDigits,
+  }) async {
+    snoozes.add((payloadJson: payloadJson, minutes: minutes));
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    cancelAllCalls++;
+  }
+
+  Future<void> dispose() => _controller.close();
+}
 
 Future<(ZikrHiveStore, Directory)> _openTempStore() async {
   final dir = await Directory.systemTemp.createTemp('zikr_hive_test_');
@@ -25,6 +122,7 @@ Future<(ZikrHiveStore, Directory)> _openTempStore() async {
 Future<ZikrController> _createController({
   DateTime? now,
   void Function(ZikrVibrationKind kind)? onVibrate,
+  ZikrAlarmScheduler? alarmScheduler,
 }) async {
   final (store, dir) = await _openTempStore();
   addTearDown(() async {
@@ -38,6 +136,7 @@ Future<ZikrController> _createController({
     clock: now != null ? () => now : null,
     enablePlatformPlugins: false,
     onVibrate: onVibrate,
+    alarmScheduler: alarmScheduler,
   );
   await controller.init();
   return controller;
@@ -82,6 +181,19 @@ void main() {
       );
       expect(bnInLatinMode.text, '৭৫');
       expect(ZikrFormatters.parseInt(bnInLatinMode.text), 75);
+    });
+
+    test('formats alarm time and Saturday-Friday repeat days', () {
+      expect(ZikrFormatters.formatTime(6, 0, true), 'সকাল ৬:০০');
+      expect(ZikrFormatters.formatTime(17, 30, true), 'বিকেল ৫:৩০');
+      expect(ZikrFormatters.formatTime(21, 0, true), 'রাত ৯:০০');
+      expect(ZikrFormatters.formatTime(17, 30, false), '5:30 PM');
+
+      expect(ZikrFormatters.formatRepeatDays(kWeekdaysSatToFri), 'প্রতিদিন');
+      expect(
+        ZikrFormatters.formatRepeatDays([DateTime.monday, DateTime.saturday]),
+        'শনি, সোম',
+      );
     });
 
     test('calculates Saturday–Friday weeks accurately', () {
@@ -338,6 +450,40 @@ void main() {
       expect(reloaded.getTargetForZikr('subhanallah'), 33);
     });
 
+    test('deleteCustomZikr reports impacted combos and trims or removes them cleanly',
+        () async {
+      final ctrl = await _createController(now: DateTime(2026, 12, 26, 10, 0));
+      await ctrl.addCustomZikr(titleBn: 'বিশেষ জিকির', defaultTarget: 20);
+      final customKey = ctrl.customZikrs.first.key;
+
+      // 2-step combo (will be removed completely) + 3-step combo (will be trimmed)
+      await ctrl.addCustomCombo(
+        titleBn: 'দুই ধাপের সেট',
+        steps: [
+          ZikrComboStep(zikrKey: customKey, target: 20),
+          const ZikrComboStep(zikrKey: 'subhanallah', target: 33),
+        ],
+      );
+      await ctrl.addCustomCombo(
+        titleBn: 'তিন ধাপের সেট',
+        steps: [
+          ZikrComboStep(zikrKey: customKey, target: 20),
+          const ZikrComboStep(zikrKey: 'subhanallah', target: 33),
+          const ZikrComboStep(zikrKey: 'alhamdulillah', target: 33),
+        ],
+      );
+
+      final impact = ctrl.impactedCombosForCustomZikr(customKey);
+      expect(impact.removed.map((c) => c.titleBn), ['দুই ধাপের সেট']);
+      expect(impact.modified.map((c) => c.titleBn), ['তিন ধাপের সেট']);
+
+      await ctrl.deleteCustomZikr(customKey);
+      expect(ctrl.customZikrs, isEmpty);
+      expect(ctrl.customCombos.length, 1);
+      expect(ctrl.customCombos.first.titleBn, 'তিন ধাপের সেট');
+      expect(ctrl.customCombos.first.steps.length, 2);
+    });
+
     test('triggers vibration on every completed tasbih target and respects toggle', () async {
       final events = <ZikrVibrationKind>[];
       final ctrl = await _createController(
@@ -491,13 +637,31 @@ void main() {
       );
       expect(popScope.canPop, isTrue);
 
-      // Switch to Reports tab: edit today's log via Daily History sheet, then delete & undo
+      // Switch to Reports tab: verify range-specific charts, edit & delete day log
       await tester.tap(find.text('হিসাব'));
       await tester.pumpAndSettle();
       expect(find.text('হিসাব ও রিপোর্ট'), findsOneWidget);
       expect(find.text('সপ্তাহের হিসাব'), findsOneWidget);
       expect(find.text('দৈনিক হিসাব'), findsOneWidget);
       expect(find.text('কোন জিকির কতবার'), findsOneWidget);
+
+      // Today hides weekly bar chart; Last Week shows last week's chart; All Time shows 4-week chart
+      await tester.tap(find.text('আজকে').first);
+      await tester.pumpAndSettle();
+      expect(find.text('সপ্তাহের হিসাব'), findsNothing);
+      expect(find.text('গত ৪ সপ্তাহের হিসাব'), findsNothing);
+
+      await tester.tap(find.text('গত সপ্তাহ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('গত সপ্তাহের হিসাব'), findsOneWidget);
+
+      await tester.tap(find.text('সব সময়').first);
+      await tester.pumpAndSettle();
+      expect(find.text('গত ৪ সপ্তাহের হিসাব'), findsOneWidget);
+
+      await tester.tap(find.text('এই সপ্তাহ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('সপ্তাহের হিসাব'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.edit_outlined).first);
       await tester.pumpAndSettle();
@@ -553,6 +717,424 @@ void main() {
       expect(ctrl.isDarkMode, isTrue);
       expect(ctrl.useBengaliDigits, isFalse);
       expect(find.text('49'), findsWidgets);
+    });
+
+    testWidgets('combo step editor keeps stable keys and custom zikr delete warns of combo impact',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+      );
+      await ctrl.continueAsGuest();
+      await ctrl.addCustomZikr(titleBn: 'কাস্টম দোয়া', defaultTarget: 25);
+      final customKey = ctrl.customZikrs.first.key;
+      await ctrl.addCustomCombo(
+        titleBn: 'আমার সেট',
+        steps: [
+          ZikrComboStep(zikrKey: customKey, target: 25),
+          const ZikrComboStep(zikrKey: 'subhanallah', target: 33),
+        ],
+      );
+
+      await tester.pumpWidget(ZikrApp(controller: ctrl));
+      await tester.pumpAndSettle();
+
+      // Open Settings -> scroll to Arrange Zikr -> tap delete on custom zikr -> verify combo impact warning
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('জিকির লিস্ট সাজান'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('জিকির লিস্ট সাজান'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('−').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('আমার সেট'), findsOneWidget);
+      expect(find.textContaining('সম্পূর্ণ মুছে যাবে'), findsOneWidget);
+      await tester.tap(find.text('হ্যাঁ, মুছুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.customZikrs, isEmpty);
+      expect(ctrl.customCombos, isEmpty);
+
+      // Close Arrange sheet (Settings sheet stays open underneath), open Combos -> New Combo -> verify stable step keys
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('জিকির সেট (পরপর পড়া)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('+ নতুন সেট'));
+      await tester.pumpAndSettle();
+
+      // Edit step 2 target (currently ৩৩) to ৪৫, then remove step 1 -> step 2 keeps ৪৫
+      final stepFields = find.byType(TextField);
+      await tester.enterText(stepFields.at(2), '৪৫');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('ধাপ সরান').first);
+      await tester.pumpAndSettle();
+      expect(find.text('৪৫'), findsOneWidget);
+    });
+
+    test('zikr alarm presets, custom alarm, persistence, snooze, and deep-link open',
+        () async {
+      final scheduler = _FakeAlarmScheduler();
+      addTearDown(scheduler.dispose);
+
+      final (store, dir) = await _openTempStore();
+      addTearDown(() async {
+        await store.close();
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      });
+
+      final ctrl = ZikrController(
+        store: store,
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+        alarmScheduler: scheduler,
+      );
+      await ctrl.init();
+
+      expect(ctrl.alarms.length, 3);
+      expect(ctrl.enabledAlarmCount, 0);
+
+      // Permission denied prevents enabling
+      scheduler.notificationsGranted = false;
+      final denied = await ctrl.toggleAlarmEnabled('preset_morning', true);
+      expect(denied, isFalse);
+      expect(ctrl.enabledAlarmCount, 0);
+
+      // Grant permission and enable morning alarm
+      scheduler.notificationsGranted = true;
+      expect(await ctrl.toggleAlarmEnabled('preset_morning', true), isTrue);
+      expect(ctrl.enabledAlarmCount, 1);
+
+      // Add custom alarm targeting Fatemi combo on Sat & Thu in Reminder mode with 10m snooze
+      await ctrl.addAlarm(
+        const ZikrAlarm(
+          id: 'alm_custom_1',
+          titleBn: 'দুপুরের তাসবিহ',
+          hour: 13,
+          minute: 15,
+          enabled: true,
+          targetType: 'combo',
+          targetKey: 'fatemi',
+          repeatDays: [DateTime.saturday, DateTime.thursday],
+          mode: ZikrAlarmMode.reminder,
+          snoozeMinutes: 10,
+        ),
+      );
+      expect(ctrl.alarms.length, 4);
+      expect(ctrl.enabledAlarmCount, 2);
+
+      // Reopen Hive store and verify alarms persisted
+      await store.close();
+      Hive.init(dir.path);
+      final reopenedStore = await ZikrHiveStore.openBoxes();
+      addTearDown(reopenedStore.close);
+
+      final nightPayload = LocalZikrAlarmScheduler.encodePayload(
+        ctrl.alarms.last,
+        targetTitle: 'সেট: তাসবিহে ফাতেমী',
+      );
+      final coldScheduler = _FakeAlarmScheduler(launchPayload: nightPayload);
+      addTearDown(coldScheduler.dispose);
+
+      final reloaded = ZikrController(
+        store: reopenedStore,
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+        alarmScheduler: coldScheduler,
+      );
+      await reloaded.init();
+
+      expect(reloaded.alarms.length, 4);
+      expect(reloaded.enabledAlarmCount, 2);
+      // Cold launch payload opened Fatemi combo & showed snooze prompt
+      expect(reloaded.hasStarted, isTrue);
+      expect(reloaded.activeComboKey, 'fatemi');
+      expect(reloaded.activeSnoozePrompt?.snoozeMinutes, 10);
+
+      // Snoozing from active prompt schedules 10-minute snooze
+      await reloaded.snoozeActivePrompt();
+      expect(coldScheduler.snoozes.length, 1);
+      expect(coldScheduler.snoozes.first.minutes, 10);
+      expect(reloaded.activeSnoozePrompt, isNull);
+
+      // Background/notification-action snooze schedules snooze cleanly
+      final morningPayload = LocalZikrAlarmScheduler.encodePayload(
+        reloaded.alarms.first,
+        targetTitle: 'সুবহানাল্লাহি ওয়া বিহামদিহি',
+      );
+      coldScheduler.emitResponse(
+        ZikrAlarmResponseEvent(
+          payload: morningPayload,
+          actionId: LocalZikrAlarmScheduler.actionSnooze,
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(coldScheduler.snoozes.length, 2);
+      expect(coldScheduler.snoozes.last.minutes, 5);
+
+      // Delete custom alarm
+      await reloaded.deleteAlarm('alm_custom_1');
+      expect(reloaded.alarms.length, 3);
+    });
+
+    testWidgets('Zikr Alarm sheet toggles presets, creates custom alarm, and snoozes',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final scheduler = _FakeAlarmScheduler(exactAlarmsGranted: false);
+      addTearDown(scheduler.dispose);
+
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+        alarmScheduler: scheduler,
+      );
+      await ctrl.continueAsGuest();
+
+      await tester.pumpWidget(ZikrApp(controller: ctrl));
+      await tester.pumpAndSettle();
+
+      // Open Zikr Alarm sheet from TopBar icon
+      await tester.tap(find.byTooltip('জিকির অ্যালার্ম'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Zikr Alarm'), findsOneWidget);
+      expect(find.text('সকালের জিকির'), findsOneWidget);
+      expect(find.text('সন্ধ্যার জিকির'), findsOneWidget);
+      expect(find.text('রাতের জিকির'), findsOneWidget);
+      expect(find.text('Custom Zikr Alarm'), findsOneWidget);
+      expect(find.textContaining('Exact Alarm'), findsWidgets);
+
+      // Toggle morning preset alarm ON
+      await tester.tap(find.byType(Switch).first);
+      await tester.pumpAndSettle();
+      expect(ctrl.enabledAlarmCount, 1);
+
+      // Open Custom Zikr Alarm editor
+      await tester.tap(find.text('+ নতুন অ্যালার্ম'));
+      await tester.pumpAndSettle();
+      expect(find.text('নতুন জিকির অ্যালার্ম'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'চাশতের জিকির');
+      final scrollable = find.byType(Scrollable).last;
+      await tester.scrollUntilVisible(
+        find.text('সাধারণ রিমাইন্ডার'),
+        150,
+        scrollable: scrollable,
+      );
+      await tester.tap(find.text('সাধারণ রিমাইন্ডার'));
+      await tester.scrollUntilVisible(
+        find.text('১০ মিঃ'),
+        150,
+        scrollable: scrollable,
+      );
+      await tester.tap(find.text('১০ মিঃ'));
+      await tester.scrollUntilVisible(
+        find.text('সেভ করুন'),
+        150,
+        scrollable: scrollable,
+      );
+      await tester.tap(find.text('সেভ করুন'));
+      await tester.pumpAndSettle();
+
+      expect(ctrl.alarms.length, 4);
+      expect(ctrl.alarms.last.titleBn, 'চাশতের জিকির');
+      expect(ctrl.alarms.last.mode, ZikrAlarmMode.reminder);
+      expect(ctrl.alarms.last.snoozeMinutes, 10);
+
+      // Close alarm sheet, simulate tapping notification -> opens Zikr & shows in-app snooze banner
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      await ctrl.handleAlarmResponse(
+        ZikrAlarmResponseEvent(
+          payload: LocalZikrAlarmScheduler.encodePayload(
+            ctrl.alarms.last,
+            targetTitle: 'সুবহানাল্লাহ',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('স্নুজ (১০ মিঃ)'), findsOneWidget);
+      await tester.tap(find.text('স্নুজ (১০ মিঃ)'));
+      await tester.pumpAndSettle();
+      expect(scheduler.snoozes.length, 1);
+      expect(scheduler.snoozes.first.minutes, 10);
+    });
+
+    test('volume button counting supports Up, optional Down, route/lifecycle guards, and Hive persistence',
+        () async {
+      final volume = _FakeVolumeButtonListener();
+      final (store, dir) = await _openTempStore();
+      addTearDown(() async {
+        await store.close();
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      });
+
+      final ctrl = ZikrController(
+        store: store,
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+        volumeListener: volume,
+      );
+      await ctrl.init();
+      await ctrl.continueAsGuest();
+
+      // Disabled initially -> presses ignored
+      expect(ctrl.volumeButtonCounting, isFalse);
+      volume.press(VolumeButtonDirection.up);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.currentCount, 0);
+
+      // Enable volume button counting -> Volume Up increments, Volume Down ignored
+      await ctrl.setVolumeButtonCounting(true);
+      expect(ctrl.isVolumeCountingActive, isTrue);
+      expect(volume.configs.last, (active: true, countOnVolumeDown: false));
+
+      volume.press(VolumeButtonDirection.up);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.currentCount, 1);
+
+      volume.press(VolumeButtonDirection.down);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.currentCount, 1);
+
+      // Enable optional Volume Down counting -> Volume Down increments too
+      await ctrl.setVolumeDownCounts(true);
+      expect(volume.configs.last, (active: true, countOnVolumeDown: true));
+      volume.press(VolumeButtonDirection.down);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.currentCount, 2);
+
+      // Works in Focus Mode
+      ctrl.setFocusMode(true);
+      volume.press(VolumeButtonDirection.up);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.currentCount, 3);
+      ctrl.setFocusMode(false);
+
+      // Paused when on Reports tab, modal route, or app backgrounded
+      ctrl.setTabIndex(1);
+      expect(ctrl.isVolumeCountingActive, isFalse);
+      volume.press(VolumeButtonDirection.up);
+      await Future<void>.delayed(Duration.zero);
+      expect(ctrl.currentCount, 3);
+
+      ctrl.setTabIndex(0);
+      ctrl.setVolumeRouteActive(false);
+      expect(ctrl.isVolumeCountingActive, isFalse);
+      ctrl.setVolumeRouteActive(true);
+      ctrl.setAppForegroundActive(false);
+      expect(ctrl.isVolumeCountingActive, isFalse);
+      ctrl.setAppForegroundActive(true);
+      expect(ctrl.isVolumeCountingActive, isTrue);
+
+      // Reopen Hive store and verify preferences persisted
+      await store.close();
+      ctrl.dispose();
+      Hive.init(dir.path);
+      final reopenedStore = await ZikrHiveStore.openBoxes();
+      addTearDown(reopenedStore.close);
+
+      final volume2 = _FakeVolumeButtonListener();
+      final reloaded = ZikrController(
+        store: reopenedStore,
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+        volumeListener: volume2,
+      );
+      await reloaded.init();
+      expect(reloaded.volumeButtonCounting, isTrue);
+      expect(reloaded.volumeDownCounts, isTrue);
+      expect(reloaded.isVolumeCountingActive, isTrue);
+      expect(volume2.configs.last, (active: true, countOnVolumeDown: true));
+      reloaded.dispose();
+    });
+
+    testWidgets('Eyes-Free volume counting works across Settings, Counter, and Focus Mode',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final volume = _FakeVolumeButtonListener();
+      addTearDown(volume.dispose);
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+        volumeListener: volume,
+      );
+      await ctrl.continueAsGuest();
+
+      await tester.pumpWidget(ZikrApp(controller: ctrl));
+      await tester.pumpAndSettle();
+
+      // Enable Volume Button Counting & Volume Down option in Settings
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await tester.pumpAndSettle();
+      final scrollable = find.byType(Scrollable).last;
+      await tester.scrollUntilVisible(
+        find.text('ভলিউম বাটনে গণনা (Eyes-Free)'),
+        150,
+        scrollable: scrollable,
+      );
+      await tester.ensureVisible(find.text('ভলিউম বাটনে গণনা (Eyes-Free)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ভলিউম বাটনে গণনা (Eyes-Free)'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Volume Down দিয়েও বাড়ান'),
+        150,
+        scrollable: scrollable,
+      );
+      await tester.ensureVisible(find.text('Volume Down দিয়েও বাড়ান'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Volume Down দিয়েও বাড়ান'));
+      await tester.pumpAndSettle();
+
+      // While Settings modal is open, route guard pauses volume counting
+      expect(ctrl.isVolumeCountingActive, isFalse);
+
+      // Close Settings -> active on Counter screen
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+      expect(ctrl.isVolumeCountingActive, isTrue);
+      expect(find.textContaining('ভলিউম গণনা চালু (Up / Down)'), findsOneWidget);
+
+      volume.press(VolumeButtonDirection.up);
+      volume.press(VolumeButtonDirection.down);
+      await tester.pumpAndSettle();
+      expect(ctrl.currentCount, 2);
+
+      // Enter Focus Mode -> counts via Volume Up & toggles cleanly via Focus pill
+      await tester.tap(find.text('ফোকাস'));
+      await tester.pumpAndSettle();
+      expect(find.text('ভলিউম গণনা চালু (Up / Down)'), findsOneWidget);
+
+      volume.press(VolumeButtonDirection.up);
+      await tester.pumpAndSettle();
+      expect(ctrl.currentCount, 3);
+
+      await tester.tap(find.text('ভলিউম গণনা চালু (Up / Down)'));
+      await tester.pumpAndSettle();
+      expect(ctrl.volumeButtonCounting, isFalse);
+      expect(find.text('ভলিউম বাটনে গণনা (Eyes-Free)'), findsOneWidget);
     });
   });
 }

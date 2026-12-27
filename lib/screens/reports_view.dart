@@ -162,13 +162,27 @@ class ReportsView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Weekly Bar Chart Card (Sat - Fri)
-          _WeeklyBarChartCard(
-            controller: ctrl,
-            weekRangeLabel: weekRangeLabel,
-            bars: weekBars,
-          ),
-          const SizedBox(height: 12),
+          // Chart Card matching the selected report range:
+          // - এই সপ্তাহ / গত সপ্তাহ -> 7-day Sat–Fri bar chart
+          // - সব সময় -> 4-week trend bar chart
+          // - আজকে -> omitted (single day has no weekly comparison)
+          if (range == ReportRange.thisWeek || range == ReportRange.lastWeek) ...[
+            _WeeklyBarChartCard(
+              controller: ctrl,
+              title: range == ReportRange.lastWeek
+                  ? 'গত সপ্তাহের হিসাব'
+                  : 'সপ্তাহের হিসাব',
+              weekRangeLabel: weekRangeLabel,
+              bars: weekBars,
+            ),
+            const SizedBox(height: 12),
+          ] else if (range == ReportRange.allTime) ...[
+            _AllTimeWeeksChartCard(
+              controller: ctrl,
+              weeks: ctrl.recentFourWeekBars,
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // Daily History Card (Edit / Delete per day)
           _DailyHistoryCard(
@@ -269,11 +283,13 @@ class _KpiCard extends StatelessWidget {
 class _WeeklyBarChartCard extends StatelessWidget {
   const _WeeklyBarChartCard({
     required this.controller,
+    required this.title,
     required this.weekRangeLabel,
     required this.bars,
   });
 
   final ZikrController controller;
+  final String title;
   final String weekRangeLabel;
   final List<MapEntry<DateTime, int>> bars;
 
@@ -293,15 +309,19 @@ class _WeeklyBarChartCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                'সপ্তাহের হিসাব',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: colors.text,
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.text,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Text(
                 weekRangeLabel,
                 style: TextStyle(fontSize: 12, color: colors.textMuted),
@@ -395,6 +415,149 @@ class _WeeklyBarChartCard extends StatelessWidget {
                   ),
                 );
               }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AllTimeWeeksChartCard extends StatelessWidget {
+  const _AllTimeWeeksChartCard({
+    required this.controller,
+    required this.weeks,
+  });
+
+  final ZikrController controller;
+  final List<({DateTime weekStart, int total})> weeks;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    final maxVal = weeks.fold<int>(0, (m, e) => math.max(m, e.total));
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'গত ৪ সপ্তাহের হিসাব',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.text,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '৪ সপ্তাহ',
+                style: TextStyle(fontSize: 12, color: colors.textMuted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 142,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: List.generate(weeks.length, (i) {
+                final entry = weeks[i];
+                final v = entry.total;
+                final isCurrentWeek = i == weeks.length - 1;
+                final isPeak = maxVal > 0 && v == maxVal;
+                final barHeight = v > 0 && maxVal > 0
+                    ? math.max(10.0, ((v / maxVal) * 90.0).roundToDouble())
+                    : 4.0;
+
+                Color barColor;
+                if (v == 0) {
+                  barColor = isCurrentWeek ? colors.accent : colors.barLow;
+                } else if (isPeak || isCurrentWeek) {
+                  barColor = colors.accent;
+                } else if (v >= maxVal * 0.5) {
+                  barColor = colors.barMid;
+                } else {
+                  barColor = colors.barLow;
+                }
+
+                final rangeLabel = ZikrFormatters.formatWeekRange(
+                  entry.weekStart,
+                  controller.useBengaliDigits,
+                );
+                final shortLabel = isCurrentWeek
+                    ? 'এই সপ্তাহ'
+                    : (i == weeks.length - 2
+                        ? 'গত সপ্তাহ'
+                        : ZikrFormatters.formatDayMonth(
+                            entry.weekStart,
+                            controller.useBengaliDigits,
+                          ));
+                final countStr = controller.fmtInt(v);
+
+                return Expanded(
+                  child: Tooltip(
+                    message: '$rangeLabel: $countStr',
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (v > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              countStr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ),
+                        Container(
+                          width: 36,
+                          height: barHeight,
+                          decoration: BoxDecoration(
+                            color: barColor,
+                            borderRadius: const BorderRadius.only(
+                              topLeft: Radius.circular(6),
+                              topRight: Radius.circular(6),
+                              bottomLeft: Radius.circular(2),
+                              bottomRight: Radius.circular(2),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          shortLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: isCurrentWeek
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            color: isCurrentWeek
+                                ? colors.text
+                                : colors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
             ),
           ),
         ],

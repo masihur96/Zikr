@@ -12,6 +12,8 @@ class ZikrStoredState {
     required this.tasbihSlideDir,
     required this.vibrationEnabled,
     required this.keepScreenOn,
+    required this.volumeButtonCounting,
+    required this.volumeDownCounts,
     required this.currentUser,
     required this.customZikrs,
     required this.zikrOrder,
@@ -25,6 +27,8 @@ class ZikrStoredState {
     required this.sessionTargetOverrides,
     required this.dailyLogs,
     required this.registeredProfiles,
+    required this.alarms,
+    required this.hasStoredAlarms,
   });
 
   final bool hasStarted;
@@ -34,6 +38,8 @@ class ZikrStoredState {
   final TasbihSlideDir tasbihSlideDir;
   final bool vibrationEnabled;
   final bool keepScreenOn;
+  final bool volumeButtonCounting;
+  final bool volumeDownCounts;
   final LocalUserProfile? currentUser;
   final List<ZikrItem> customZikrs;
   final List<String> zikrOrder;
@@ -47,6 +53,8 @@ class ZikrStoredState {
   final Map<String, int> sessionTargetOverrides;
   final Map<String, Map<String, int>> dailyLogs;
   final Map<String, LocalUserProfile> registeredProfiles;
+  final List<ZikrAlarm> alarms;
+  final bool hasStoredAlarms;
 }
 
 /// Hive-backed local storage split across focused boxes for granular O(1) writes.
@@ -73,6 +81,8 @@ class ZikrHiveStore {
   static const String _kTasbihDir = 'tasbih_dir';
   static const String _kVibration = 'vibration';
   static const String _kKeepScreenOn = 'keep_screen_on';
+  static const String _kVolumeCounting = 'volume_counting';
+  static const String _kVolumeDownCounts = 'volume_down_counts';
   static const String _kCurrentUser = 'current_user';
   static const String _kCustomZikrs = 'custom_zikrs';
   static const String _kZikrOrder = 'zikr_order';
@@ -82,6 +92,7 @@ class ZikrHiveStore {
   static const String _kActiveComboKey = 'active_combo_key';
   static const String _kComboStepIndex = 'combo_step_index';
   static const String _kComboStepProgress = 'combo_step_progress';
+  static const String _kAlarms = 'zikr_alarms';
 
   final Box<dynamic> settingsBox;
   final Box<int> roundsBox;
@@ -213,6 +224,20 @@ class ZikrHiveStore {
         ? rawProgress.whereType<num>().map((e) => e.toInt()).toList()
         : <int>[];
 
+    final hasStoredAlarms = settingsBox.containsKey(_kAlarms);
+    final alarms = <ZikrAlarm>[];
+    final rawAlarms = settingsBox.get(_kAlarms);
+    if (rawAlarms is List) {
+      for (final entry in rawAlarms) {
+        if (entry is Map) {
+          try {
+            final alarm = ZikrAlarm.fromJson(_toStringDynamicMap(entry));
+            if (alarm.id.isNotEmpty) alarms.add(alarm);
+          } catch (_) {}
+        }
+      }
+    }
+
     return ZikrStoredState(
       hasStarted: (settingsBox.get(_kHasStarted) as bool?) ?? false,
       themePreference: settingsBox.get(_kTheme) == 'dark'
@@ -229,6 +254,10 @@ class ZikrHiveStore {
           : TasbihSlideDir.down,
       vibrationEnabled: (settingsBox.get(_kVibration) as bool?) ?? true,
       keepScreenOn: (settingsBox.get(_kKeepScreenOn) as bool?) ?? false,
+      volumeButtonCounting:
+          (settingsBox.get(_kVolumeCounting) as bool?) ?? false,
+      volumeDownCounts:
+          (settingsBox.get(_kVolumeDownCounts) as bool?) ?? false,
       currentUser: currentUser,
       customZikrs: customZikrs,
       zikrOrder: zikrOrder,
@@ -242,6 +271,8 @@ class ZikrHiveStore {
       sessionTargetOverrides: sessionTargetOverrides,
       dailyLogs: dailyLogs,
       registeredProfiles: registeredProfiles,
+      alarms: alarms,
+      hasStoredAlarms: hasStoredAlarms,
     );
   }
 
@@ -254,6 +285,8 @@ class ZikrHiveStore {
     required TasbihSlideDir tasbihSlideDir,
     required bool vibrationEnabled,
     required bool keepScreenOn,
+    required bool volumeButtonCounting,
+    required bool volumeDownCounts,
     required LocalUserProfile? currentUser,
     required List<ZikrItem> customZikrs,
     required List<String> zikrOrder,
@@ -263,6 +296,7 @@ class ZikrHiveStore {
     required String? activeComboKey,
     required int comboStepIndex,
     required List<int> comboStepProgress,
+    required List<ZikrAlarm> alarms,
   }) async {
     await settingsBox.putAll({
       _kHasStarted: hasStarted,
@@ -273,6 +307,8 @@ class ZikrHiveStore {
       _kTasbihDir: tasbihSlideDir == TasbihSlideDir.up ? 'up' : 'down',
       _kVibration: vibrationEnabled,
       _kKeepScreenOn: keepScreenOn,
+      _kVolumeCounting: volumeButtonCounting,
+      _kVolumeDownCounts: volumeDownCounts,
       _kCurrentUser: currentUser?.toJson(),
       _kCustomZikrs: customZikrs.map((z) => z.toJson()).toList(),
       _kZikrOrder: List<String>.from(zikrOrder),
@@ -282,6 +318,7 @@ class ZikrHiveStore {
       _kActiveComboKey: activeComboKey,
       _kComboStepIndex: comboStepIndex,
       _kComboStepProgress: List<int>.from(comboStepProgress),
+      _kAlarms: alarms.map((a) => a.toJson()).toList(),
     });
   }
 

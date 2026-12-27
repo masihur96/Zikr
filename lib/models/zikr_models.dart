@@ -213,3 +213,138 @@ class ChangelogRelease {
   final List<String> items;
   final bool isNew;
 }
+
+/// Notification delivery mode for a scheduled Zikr alarm.
+enum ZikrAlarmMode {
+  /// Standard quiet/normal reminder notification.
+  reminder,
+
+  /// High-priority alarm mode with alarm audio stream and vibration.
+  alarm,
+}
+
+/// Saturday-through-Friday weekday order matching the Zikr calendar week.
+const List<int> kWeekdaysSatToFri = [
+  DateTime.saturday,
+  DateTime.sunday,
+  DateTime.monday,
+  DateTime.tuesday,
+  DateTime.wednesday,
+  DateTime.thursday,
+  DateTime.friday,
+];
+
+/// A scheduled daily or custom-day Zikr reminder / alarm.
+class ZikrAlarm {
+  const ZikrAlarm({
+    required this.id,
+    required this.titleBn,
+    required this.hour,
+    required this.minute,
+    required this.enabled,
+    required this.targetType,
+    required this.targetKey,
+    required this.repeatDays,
+    required this.mode,
+    required this.snoozeMinutes,
+    this.isPreset = false,
+  });
+
+  final String id;
+  final String titleBn;
+  final int hour;
+  final int minute;
+  final bool enabled;
+
+  /// Either `'zikr'` or `'combo'`.
+  final String targetType;
+  final String targetKey;
+
+  /// Dart weekday numbers (`1`..`7`); all 7 or empty means daily.
+  final List<int> repeatDays;
+  final ZikrAlarmMode mode;
+
+  /// `0` disables snooze; typically `5`, `10`, or `15`.
+  final int snoozeMinutes;
+  final bool isPreset;
+
+  bool get isEveryday {
+    final unique = repeatDays.where((d) => d >= 1 && d <= 7).toSet();
+    return unique.isEmpty || unique.length >= 7;
+  }
+
+  List<int> get normalizedRepeatDays {
+    final unique = repeatDays.where((d) => d >= 1 && d <= 7).toSet();
+    if (unique.isEmpty || unique.length >= 7) {
+      return List<int>.from(kWeekdaysSatToFri);
+    }
+    return [
+      for (final d in kWeekdaysSatToFri)
+        if (unique.contains(d)) d,
+    ];
+  }
+
+  ZikrAlarm copyWith({
+    String? titleBn,
+    int? hour,
+    int? minute,
+    bool? enabled,
+    String? targetType,
+    String? targetKey,
+    List<int>? repeatDays,
+    ZikrAlarmMode? mode,
+    int? snoozeMinutes,
+  }) {
+    return ZikrAlarm(
+      id: id,
+      titleBn: titleBn ?? this.titleBn,
+      hour: (hour ?? this.hour).clamp(0, 23),
+      minute: (minute ?? this.minute).clamp(0, 59),
+      enabled: enabled ?? this.enabled,
+      targetType: targetType ?? this.targetType,
+      targetKey: targetKey ?? this.targetKey,
+      repeatDays: repeatDays ?? this.repeatDays,
+      mode: mode ?? this.mode,
+      snoozeMinutes: (snoozeMinutes ?? this.snoozeMinutes).clamp(0, 60),
+      isPreset: isPreset,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title_bn': titleBn,
+        'hour': hour,
+        'minute': minute,
+        'enabled': enabled,
+        'target_type': targetType,
+        'target_key': targetKey,
+        'repeat_days': normalizedRepeatDays,
+        'mode': mode == ZikrAlarmMode.alarm ? 'alarm' : 'reminder',
+        'snooze_minutes': snoozeMinutes,
+        'is_preset': isPreset,
+      };
+
+  factory ZikrAlarm.fromJson(Map<String, dynamic> json) {
+    final rawDays = (json['repeat_days'] as List?)
+            ?.whereType<num>()
+            .map((e) => e.toInt())
+            .where((d) => d >= 1 && d <= 7)
+            .toList() ??
+        kWeekdaysSatToFri;
+    return ZikrAlarm(
+      id: (json['id'] as String?) ?? '',
+      titleBn: (json['title_bn'] as String?) ?? 'জিকির অ্যালার্ম',
+      hour: ((json['hour'] as num?)?.toInt() ?? 6).clamp(0, 23),
+      minute: ((json['minute'] as num?)?.toInt() ?? 0).clamp(0, 59),
+      enabled: (json['enabled'] as bool?) ?? false,
+      targetType: (json['target_type'] as String?) == 'combo' ? 'combo' : 'zikr',
+      targetKey: (json['target_key'] as String?) ?? 'subhanallah',
+      repeatDays: rawDays.isEmpty ? kWeekdaysSatToFri : rawDays,
+      mode: (json['mode'] as String?) == 'alarm'
+          ? ZikrAlarmMode.alarm
+          : ZikrAlarmMode.reminder,
+      snoozeMinutes: ((json['snooze_minutes'] as num?)?.toInt() ?? 5).clamp(0, 60),
+      isPreset: (json['is_preset'] as bool?) ?? false,
+    );
+  }
+}

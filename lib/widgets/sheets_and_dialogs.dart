@@ -679,11 +679,31 @@ class _ArrangeZikrSheet extends StatelessWidget {
                                   if (z.isBuiltin) {
                                     await controller.hideBuiltinZikr(z.key);
                                   } else {
+                                    final impact = controller
+                                        .impactedCombosForCustomZikr(z.key);
+                                    final buffer = StringBuffer(
+                                      '"${z.titleBn}" আপনার লিস্ট থেকে মুছে যাবে। তবে আগের হিসাব থেকে যাবে।',
+                                    );
+                                    if (impact.modified.isNotEmpty) {
+                                      final names = impact.modified
+                                          .map((c) => '"${c.titleBn}"')
+                                          .join(', ');
+                                      buffer.write(
+                                        '\n\nসংশ্লিষ্ট জিকির সেট ($names) থেকেও এই জিকিরটি বাদ যাবে।',
+                                      );
+                                    }
+                                    if (impact.removed.isNotEmpty) {
+                                      final names = impact.removed
+                                          .map((c) => '"${c.titleBn}"')
+                                          .join(', ');
+                                      buffer.write(
+                                        '\n\nকমপক্ষে ২টি ধাপ না থাকায় জিকির সেট ($names) সম্পূর্ণ মুছে যাবে।',
+                                      );
+                                    }
                                     final ok = await showZikrConfirmDialog(
                                       context,
                                       title: 'জিকির মুছবেন?',
-                                      message:
-                                          '"${z.titleBn}" আপনার লিস্ট থেকে মুছে যাবে। তবে আগের হিসাব থেকে যাবে।',
+                                      message: buffer.toString(),
                                       confirmLabel: 'হ্যাঁ, মুছুন',
                                     );
                                     if (ok) {
@@ -1209,26 +1229,52 @@ class _CustomComboFormSheet extends StatefulWidget {
   State<_CustomComboFormSheet> createState() => _CustomComboFormSheetState();
 }
 
+class _EditableComboStep {
+  _EditableComboStep({
+    required this.id,
+    required this.zikrKey,
+    required this.target,
+    required String initialText,
+  }) : targetCtrl = TextEditingController(text: initialText);
+
+  final String id;
+  final String zikrKey;
+  int target;
+  final TextEditingController targetCtrl;
+
+  ZikrComboStep toStep() => ZikrComboStep(zikrKey: zikrKey, target: target);
+
+  void dispose() => targetCtrl.dispose();
+}
+
 class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _addTargetCtrl;
-  late List<ZikrComboStep> _steps;
+  late List<_EditableComboStep> _steps;
   late String _selectedAddZikrKey;
+  int _nextStepId = 0;
   String? _errorText;
+
+  _EditableComboStep _createRow(String zikrKey, int target) {
+    return _EditableComboStep(
+      id: 'combo_step_${_nextStepId++}',
+      zikrKey: zikrKey,
+      target: target,
+      initialText: widget.controller.fmtInt(target),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.existing?.titleBn ?? '');
     _addTargetCtrl = TextEditingController(text: widget.controller.fmtInt(33));
-    if (widget.existing != null) {
-      _steps = List<ZikrComboStep>.from(widget.existing!.steps);
-    } else {
-      _steps = const [
-        ZikrComboStep(zikrKey: 'subhanallah', target: 33),
-        ZikrComboStep(zikrKey: 'alhamdulillah', target: 33),
-      ];
-    }
+    final initialSteps = widget.existing?.steps ??
+        const [
+          ZikrComboStep(zikrKey: 'subhanallah', target: 33),
+          ZikrComboStep(zikrKey: 'alhamdulillah', target: 33),
+        ];
+    _steps = initialSteps.map((s) => _createRow(s.zikrKey, s.target)).toList();
     _selectedAddZikrKey = widget.controller.activeZikrs.first.key;
   }
 
@@ -1236,6 +1282,9 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
   void dispose() {
     _nameCtrl.dispose();
     _addTargetCtrl.dispose();
+    for (final row in _steps) {
+      row.dispose();
+    }
     super.dispose();
   }
 
@@ -1248,10 +1297,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
         (ZikrFormatters.parseInt(_addTargetCtrl.text) ?? 33).clamp(1, 1000000);
     setState(() {
       _errorText = null;
-      _steps = [
-        ..._steps,
-        ZikrComboStep(zikrKey: _selectedAddZikrKey, target: target),
-      ];
+      _steps.add(_createRow(_selectedAddZikrKey, target));
     });
   }
 
@@ -1265,13 +1311,14 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
       setState(() => _errorText = 'কমপক্ষে ২টি জিকির যোগ করুন');
       return;
     }
+    final steps = _steps.map((r) => r.toStep()).toList();
     if (widget.existing == null) {
-      await widget.controller.addCustomCombo(titleBn: name, steps: _steps);
+      await widget.controller.addCustomCombo(titleBn: name, steps: steps);
     } else {
       await widget.controller.updateCustomCombo(
         key: widget.existing!.key,
         titleBn: name,
-        steps: _steps,
+        steps: steps,
       );
     }
     if (mounted) Navigator.of(context).pop();
@@ -1346,10 +1393,10 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                     });
                   },
                   itemBuilder: (context, index) {
-                    final step = _steps[index];
-                    final zikr = widget.controller.getZikrByKey(step.zikrKey);
+                    final row = _steps[index];
+                    final zikr = widget.controller.getZikrByKey(row.zikrKey);
                     return Container(
-                      key: ValueKey('step_${index}_${step.zikrKey}'),
+                      key: ValueKey(row.id),
                       margin: const EdgeInsets.only(bottom: 8),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -1400,10 +1447,8 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                           ),
                           SizedBox(
                             width: 68,
-                            child: TextFormField(
-                              key: ValueKey('t_${index}_${step.target}'),
-                              initialValue:
-                                  widget.controller.fmtInt(step.target),
+                            child: TextField(
+                              controller: row.targetCtrl,
                               keyboardType: TextInputType.number,
                               textAlign: TextAlign.center,
                               inputFormatters: [
@@ -1422,9 +1467,7 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                               onChanged: (val) {
                                 final parsed = ZikrFormatters.parseInt(val);
                                 if (parsed != null && parsed >= 1) {
-                                  _steps[index] = step.copyWith(
-                                    target: parsed.clamp(1, 1000000),
-                                  );
+                                  row.target = parsed.clamp(1, 1000000);
                                 }
                               },
                             ),
@@ -1433,7 +1476,8 @@ class _CustomComboFormSheetState extends State<_CustomComboFormSheet> {
                             tooltip: 'ধাপ সরান',
                             onPressed: () {
                               setState(() {
-                                _steps.removeAt(index);
+                                final removed = _steps.removeAt(index);
+                                removed.dispose();
                               });
                             },
                             icon: Icon(

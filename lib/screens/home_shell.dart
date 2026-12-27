@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../state/zikr_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/sheets_and_dialogs.dart';
+import 'alarm_sheet.dart';
 import 'auth_screen.dart';
 import 'counter_view.dart';
 import 'focus_screen.dart';
@@ -23,7 +24,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final FocusNode _keyboardFocusNode = FocusNode();
   Timer? _toastTimer;
   int _lastToastRev = 0;
@@ -32,9 +33,22 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _lastToastRev = widget.controller.toastRevision;
     _lastCompletedComboRev = widget.controller.completedComboRevision;
     widget.controller.addListener(_onControllerUpdated);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    widget.controller.setVolumeRouteActive(isCurrent);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    widget.controller.setAppForegroundActive(state == AppLifecycleState.resumed);
   }
 
   void _onControllerUpdated() {
@@ -63,6 +77,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_onControllerUpdated);
     _toastTimer?.cancel();
     _keyboardFocusNode.dispose();
@@ -134,6 +149,12 @@ class _HomeShellState extends State<HomeShell> {
                     child: Column(
                       children: [
                         _TopBar(controller: ctrl),
+                        if (ctrl.activeSnoozePrompt != null &&
+                            ctrl.currentTabIndex == 0)
+                          _AlarmSnoozeBanner(
+                            controller: ctrl,
+                            prompt: ctrl.activeSnoozePrompt!,
+                          ),
                         if (ctrl.isGuest && ctrl.currentTabIndex == 0)
                           _GuestBanner(controller: ctrl),
                         Expanded(
@@ -161,7 +182,7 @@ class _HomeShellState extends State<HomeShell> {
                     Positioned(
                       left: 16,
                       right: 16,
-                      bottom: ctrl.focusModeOpen ? 24 : 76,
+                      bottom: ctrl.focusModeOpen ? 68 : 76,
                       child: _UndoToastPill(
                         message: ctrl.toastMessage!,
                         hasUndo: ctrl.toastHasUndo,
@@ -199,6 +220,51 @@ class _TopBar extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          Tooltip(
+            message: 'জিকির অ্যালার্ম',
+            child: Material(
+              color: colors.surface,
+              shape: const CircleBorder(),
+              child: InkWell(
+                onTap: () => showZikrAlarmsSheet(context, controller),
+                customBorder: const CircleBorder(),
+                child: SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(
+                        controller.enabledAlarmCount > 0
+                            ? Icons.alarm_on_rounded
+                            : Icons.alarm_rounded,
+                        size: 19,
+                        color: colors.text,
+                      ),
+                      if (controller.enabledAlarmCount > 0)
+                        Positioned(
+                          top: 7,
+                          right: 7,
+                          child: Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: colors.accent,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: colors.surface,
+                                width: 1.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
           Tooltip(
             message: 'থিম বদলান',
             child: Material(
@@ -241,6 +307,76 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AlarmSnoozeBanner extends StatelessWidget {
+  const _AlarmSnoozeBanner({
+    required this.controller,
+    required this.prompt,
+  });
+
+  final ZikrController controller;
+  final ActiveAlarmSnoozePrompt prompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+      padding: const EdgeInsets.fromLTRB(13, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: colors.surfaceAlt,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.borderStrong),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.alarm_on_rounded, size: 17, color: colors.text),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${prompt.title} · ${prompt.targetTitle}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: colors.text,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          TextButton(
+            onPressed: controller.snoozeActivePrompt,
+            style: TextButton.styleFrom(
+              backgroundColor: colors.accent,
+              foregroundColor: colors.accentText,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            child: Text(
+              'স্নুজ (${controller.fmtInt(prompt.snoozeMinutes)} মিঃ)',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'বন্ধ করুন',
+            onPressed: controller.dismissSnoozePrompt,
+            icon: Icon(Icons.close_rounded, size: 17, color: colors.textMuted),
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            padding: EdgeInsets.zero,
           ),
         ],
       ),

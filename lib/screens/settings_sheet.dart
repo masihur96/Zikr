@@ -4,6 +4,7 @@ import '../models/zikr_models.dart';
 import '../state/zikr_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/sheets_and_dialogs.dart';
+import 'alarm_sheet.dart';
 import 'auth_screen.dart';
 
 /// Opens the full Settings modal/sheet matching kaziazim.com/zikr.
@@ -364,7 +365,71 @@ class _SettingsSheet extends StatelessWidget {
                               value: ctrl.keepScreenOn,
                               onChanged: ctrl.setKeepScreenOn,
                             ),
+                            Divider(height: 1, color: colors.divider),
+                            SwitchListTile.adaptive(
+                              contentPadding: EdgeInsets.zero,
+                              activeThumbColor: colors.accentText,
+                              activeTrackColor: colors.accent,
+                              title: Text(
+                                'ভলিউম বাটনে গণনা (Eyes-Free)',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.text,
+                                ),
+                              ),
+                              subtitle: Text(
+                                'স্ক্রিনে না তাকিয়ে Volume Up চেপে জিকির গুনুন',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.textMuted,
+                                ),
+                              ),
+                              value: ctrl.volumeButtonCounting,
+                              onChanged: ctrl.setVolumeButtonCounting,
+                            ),
+                            if (ctrl.volumeButtonCounting) ...[
+                              Divider(height: 1, color: colors.divider),
+                              SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                activeThumbColor: colors.accentText,
+                                activeTrackColor: colors.accent,
+                                title: Text(
+                                  'Volume Down দিয়েও বাড়ান',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.text,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  'Volume Down চাপলেও কাউন্টার ১ বাড়বে',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.textMuted,
+                                  ),
+                                ),
+                                value: ctrl.volumeDownCounts,
+                                onChanged: ctrl.setVolumeDownCounts,
+                              ),
+                            ],
                           ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
+                      // Zikr Alarm & Schedule Section
+                      _SectionTitle('জিকির অ্যালার্ম'),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: colors.surface,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: _ActionRow(
+                          title: 'Zikr Alarm ও সময়সূচি',
+                          subtitle:
+                              'চালু অ্যালার্ম: ${ctrl.fmtInt(ctrl.enabledAlarmCount)} / ${ctrl.fmtInt(ctrl.alarms.length)} · সকাল, সন্ধ্যা, রাত ও কাস্টম',
+                          onTap: () => showZikrAlarmsSheet(context, ctrl),
                         ),
                       ),
                       const SizedBox(height: 18),

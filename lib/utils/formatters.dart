@@ -137,6 +137,58 @@ class ZikrFormatters {
         return '';
     }
   }
+
+  /// Formats 24-hour [hour]:[minute] in natural Bengali or 12-hour AM/PM text.
+  static String formatTime(int hour, int minute, bool useBengali) {
+    final h = hour.clamp(0, 23);
+    final m = minute.clamp(0, 59);
+    final h12 = (h % 12 == 0) ? 12 : (h % 12);
+    final minStr = m.toString().padLeft(2, '0');
+
+    if (!useBengali) {
+      final period = h < 12 ? 'AM' : 'PM';
+      return '$h12:$minStr $period';
+    }
+
+    final String periodBn;
+    if (h < 4) {
+      periodBn = 'রাত';
+    } else if (h < 6) {
+      periodBn = 'ভোর';
+    } else if (h < 12) {
+      periodBn = 'সকাল';
+    } else if (h < 16) {
+      periodBn = 'দুপুর';
+    } else if (h < 18) {
+      periodBn = 'বিকেল';
+    } else if (h < 20) {
+      periodBn = 'সন্ধ্যা';
+    } else {
+      periodBn = 'রাত';
+    }
+    return localizeDigits('$periodBn $h12:$minStr', true);
+  }
+
+  /// Formats a Saturday-first list of weekday numbers as `প্রতিদিন` or `শনি, সোম`.
+  static String formatRepeatDays(List<int> repeatDays) {
+    final unique = repeatDays.where((d) => d >= 1 && d <= 7).toSet();
+    if (unique.isEmpty || unique.length >= 7) {
+      return 'প্রতিদিন';
+    }
+    const order = [
+      DateTime.saturday,
+      DateTime.sunday,
+      DateTime.monday,
+      DateTime.tuesday,
+      DateTime.wednesday,
+      DateTime.thursday,
+      DateTime.friday,
+    ];
+    return [
+      for (final d in order)
+        if (unique.contains(d)) weekdayShortBn(d),
+    ].join(', ');
+  }
 }
 
 /// Input formatter accepting both Bengali (`০`–`৯`) and English (`0`–`9`) digits.

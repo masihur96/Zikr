@@ -125,6 +125,47 @@ class _CounterViewState extends State<CounterView>
 
           // Bottom Round / Combo Action Row
           _buildRoundRow(context, colors, ctrl, combo),
+
+          if (ctrl.volumeButtonCounting) ...[
+            const SizedBox(height: 10),
+            Material(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                onTap: ctrl.toggleVolumeButtonCounting,
+                borderRadius: BorderRadius.circular(999),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.volume_up_rounded,
+                        size: 15,
+                        color: colors.textMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'ভলিউম গণনা চালু (${ctrl.volumeDownCounts ? 'Up / Down' : 'Up'}) · বন্ধ করতে ট্যাপ',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

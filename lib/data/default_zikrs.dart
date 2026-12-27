@@ -277,6 +277,49 @@ const ZikrCombo kDefaultFatemiCombo = ZikrCombo(
   ],
 );
 
+/// Built-in default Zikr Alarms (morning, evening, night).
+const List<ZikrAlarm> kDefaultZikrAlarms = [
+  ZikrAlarm(
+    id: 'preset_morning',
+    titleBn: 'সকালের জিকির',
+    hour: 6,
+    minute: 0,
+    enabled: false,
+    targetType: 'zikr',
+    targetKey: 'subhanallahi_wa_bihamdihi',
+    repeatDays: kWeekdaysSatToFri,
+    mode: ZikrAlarmMode.alarm,
+    snoozeMinutes: 5,
+    isPreset: true,
+  ),
+  ZikrAlarm(
+    id: 'preset_evening',
+    titleBn: 'সন্ধ্যার জিকির',
+    hour: 17,
+    minute: 30,
+    enabled: false,
+    targetType: 'zikr',
+    targetKey: 'astaghfirullah',
+    repeatDays: kWeekdaysSatToFri,
+    mode: ZikrAlarmMode.alarm,
+    snoozeMinutes: 5,
+    isPreset: true,
+  ),
+  ZikrAlarm(
+    id: 'preset_night',
+    titleBn: 'রাতের জিকির',
+    hour: 21,
+    minute: 0,
+    enabled: false,
+    targetType: 'combo',
+    targetKey: 'fatemi',
+    repeatDays: kWeekdaysSatToFri,
+    mode: ZikrAlarmMode.reminder,
+    snoozeMinutes: 10,
+    isPreset: true,
+  ),
+];
+
 const String kAppVersionBn = 'ভার্সন ১.৯.১';
 const String kAboutDescriptionBn =
     'এটি একটি অলাভজনক (Non-profit) ও ব্যক্তিগত উদ্যোগ। কোনো বিজ্ঞাপন বা লাভের জন্য নয় — প্রতিদিন ও প্রতি সপ্তাহের জিকিরের হিসাব যেন সহজে ও অফলাইনে রাখা যায়, সেই আগ্রহ থেকেই বানানো।';

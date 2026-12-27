@@ -15,6 +15,9 @@ dependencies:
   hive_ce: ^2.26.7
   hive_ce_flutter: ^2.3.4
   vibration: ^3.1.8
+  flutter_local_notifications: ^20.1.0
+  timezone: ^0.10.1
+  flutter_timezone: ^5.1.1
 
 dev_dependencies:
   flutter_test:
