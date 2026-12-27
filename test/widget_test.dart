@@ -13,6 +13,7 @@ import 'package:zikr/state/zikr_controller.dart';
 import 'package:zikr/utils/formatters.dart';
 import 'package:zikr/widgets/tap_circle_counter.dart';
 import 'package:zikr/widgets/tasbih_bead_lane.dart';
+import 'package:zikr/widgets/vibration_toggle_button.dart';
 
 Future<(ZikrHiveStore, Directory)> _openTempStore() async {
   final dir = await Directory.systemTemp.createTemp('zikr_hive_test_');
@@ -21,7 +22,10 @@ Future<(ZikrHiveStore, Directory)> _openTempStore() async {
   return (store, dir);
 }
 
-Future<ZikrController> _createController({DateTime? now}) async {
+Future<ZikrController> _createController({
+  DateTime? now,
+  void Function(ZikrVibrationKind kind)? onVibrate,
+}) async {
   final (store, dir) = await _openTempStore();
   addTearDown(() async {
     await store.close();
@@ -33,6 +37,7 @@ Future<ZikrController> _createController({DateTime? now}) async {
     store: store,
     clock: now != null ? () => now : null,
     enablePlatformPlugins: false,
+    onVibrate: onVibrate,
   );
   await controller.init();
   return controller;
@@ -269,6 +274,56 @@ void main() {
       expect(reloaded.hiddenBuiltinKeys, isEmpty);
       expect(reloaded.getTargetForZikr('subhanallah'), 33);
     });
+
+    test('triggers vibration on every completed tasbih target and respects toggle', () async {
+      final events = <ZikrVibrationKind>[];
+      final ctrl = await _createController(
+        now: DateTime(2026, 12, 26, 10, 0),
+        onVibrate: events.add,
+      );
+
+      // Single zikr target completions (7, 14)
+      await ctrl.setSessionTarget('subhanallah', 7);
+      for (var i = 0; i < 6; i++) {
+        await ctrl.applyDelta(1);
+      }
+      expect(events, isEmpty);
+
+      await ctrl.applyDelta(1);
+      expect(events, [ZikrVibrationKind.targetComplete]);
+
+      await ctrl.applyDelta(7);
+      expect(events, [
+        ZikrVibrationKind.targetComplete,
+        ZikrVibrationKind.targetComplete,
+      ]);
+
+      // Toggle OFF -> silent; Toggle ON -> short confirmation feedback
+      events.clear();
+      await ctrl.toggleVibration();
+      expect(ctrl.vibrationEnabled, isFalse);
+      await ctrl.applyDelta(7);
+      expect(events, isEmpty);
+
+      await ctrl.toggleVibration();
+      expect(ctrl.vibrationEnabled, isTrue);
+      expect(events, [ZikrVibrationKind.toggleFeedback]);
+
+      // Fatemi combo: vibrates at step 1 (33), step 2 (33), combo completion at step 3 (34),
+      // and subsequent round on last step (34)
+      events.clear();
+      await ctrl.selectCombo('fatemi');
+      await ctrl.applyDelta(33);
+      await ctrl.applyDelta(33);
+      await ctrl.applyDelta(34);
+      await ctrl.applyDelta(34);
+      expect(events, [
+        ZikrVibrationKind.targetComplete,
+        ZikrVibrationKind.targetComplete,
+        ZikrVibrationKind.comboComplete,
+        ZikrVibrationKind.targetComplete,
+      ]);
+    });
   });
 
   group('Widget smoke & flow tests', () {
@@ -292,9 +347,15 @@ void main() {
       await tester.tap(find.text('লগইন ছাড়াই শুরু করুন'));
       await tester.pumpAndSettle();
 
-      // Main Counter screen in Tasbih mode
+      // Main Counter screen in Tasbih mode has Quick Vibration Toggle
       expect(find.text('সুবহানাল্লাহ'), findsOneWidget);
       expect(find.byType(TasbihBeadLane), findsOneWidget);
+      expect(find.byType(VibrationToggleButton), findsOneWidget);
+      expect(ctrl.vibrationEnabled, isTrue);
+
+      await tester.tap(find.byType(VibrationToggleButton));
+      await tester.pumpAndSettle();
+      expect(ctrl.vibrationEnabled, isFalse);
 
       // Quick +10 button updates count in Bengali numerals
       await tester.tap(find.text('+১০'));
@@ -318,10 +379,13 @@ void main() {
       expect(ctrl.currentCount, 12);
       expect(ctrl.showArabic, isFalse);
 
-      // Switch to Focus mode and return
+      // Switch to Focus mode: toggle vibration back ON and return
       await tester.tap(find.text('ফোকাস'));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+      await tester.tap(find.byType(VibrationToggleButton).last);
+      await tester.pumpAndSettle();
+      expect(ctrl.vibrationEnabled, isTrue);
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
 
@@ -356,6 +420,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TapCircleCounter), findsOneWidget);
+      expect(find.byType(VibrationToggleButton), findsOneWidget);
       expect(ctrl.isDarkMode, isTrue);
       expect(ctrl.useBengaliDigits, isFalse);
       expect(find.text('12'), findsWidgets);

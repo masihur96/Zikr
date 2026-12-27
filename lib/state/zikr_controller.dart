@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:vibration/vibration.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/default_zikrs.dart';
@@ -9,19 +11,35 @@ import '../data/zikr_hive_store.dart';
 import '../models/zikr_models.dart';
 import '../utils/formatters.dart';
 
+/// Kinds of tactile vibration feedback triggered by [ZikrController].
+enum ZikrVibrationKind {
+  /// Short confirmation tap when the user enables vibration.
+  toggleFeedback,
+
+  /// Crisp pulse when completing a Tasbih target or set step.
+  targetComplete,
+
+  /// Distinct double pulse when completing an entire Zikr Set.
+  comboComplete,
+}
+
 /// Holds all persisted Zikr counter state, preferences, reports, and actions.
 class ZikrController extends ChangeNotifier {
   ZikrController({
     ZikrHiveStore? store,
     DateTime Function()? clock,
     bool enablePlatformPlugins = true,
+    FutureOr<void> Function(ZikrVibrationKind kind)? onVibrate,
   })  : _store = store,
         _clock = clock ?? DateTime.now,
-        _enablePlatformPlugins = enablePlatformPlugins;
+        _enablePlatformPlugins = enablePlatformPlugins,
+        _onVibrate = onVibrate;
 
   ZikrHiveStore? _store;
   final DateTime Function() _clock;
   final bool _enablePlatformPlugins;
+  final FutureOr<void> Function(ZikrVibrationKind kind)? _onVibrate;
+  bool? _hasVibratorCache;
 
   // Preferences
   ThemePreference themePreference = ThemePreference.light;
@@ -566,10 +584,51 @@ class ZikrController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _triggerTargetFeedback() {
+  void _triggerTargetFeedback({bool isComboCompletion = false}) {
     _targetPulseRevision++;
-    if (vibrationEnabled && _enablePlatformPlugins) {
-      HapticFeedback.mediumImpact();
+    if (vibrationEnabled) {
+      unawaited(
+        _triggerVibration(
+          isComboCompletion
+              ? ZikrVibrationKind.comboComplete
+              : ZikrVibrationKind.targetComplete,
+        ),
+      );
+    }
+  }
+
+  Future<void> _triggerVibration(ZikrVibrationKind kind) async {
+    final hook = _onVibrate;
+    if (hook != null) {
+      await hook(kind);
+      return;
+    }
+    if (!_enablePlatformPlugins || kIsWeb) return;
+
+    try {
+      final hasVibrator = _hasVibratorCache ??= await Vibration.hasVibrator();
+      if (hasVibrator) {
+        switch (kind) {
+          case ZikrVibrationKind.toggleFeedback:
+            await Vibration.vibrate(duration: 45);
+          case ZikrVibrationKind.targetComplete:
+            await Vibration.vibrate(duration: 140);
+          case ZikrVibrationKind.comboComplete:
+            await Vibration.vibrate(pattern: const [0, 120, 90, 180]);
+        }
+        return;
+      }
+    } catch (_) {
+      // Fall back to system haptics if platform plugin fails or is unsupported.
+    }
+
+    switch (kind) {
+      case ZikrVibrationKind.toggleFeedback:
+        await HapticFeedback.selectionClick();
+      case ZikrVibrationKind.targetComplete:
+        await HapticFeedback.mediumImpact();
+      case ZikrVibrationKind.comboComplete:
+        await HapticFeedback.heavyImpact();
     }
   }
 
@@ -732,12 +791,13 @@ class ZikrController extends ChangeNotifier {
           comboStepIndex++;
         }
       } else {
-        comboStepProgress[comboStepIndex] = stepDone + remaining;
+        final newDone = stepDone + remaining;
+        comboStepProgress[comboStepIndex] = newDone;
         roundCounts[step.zikrKey] = (roundCounts[step.zikrKey] ?? 0) + remaining;
         _incrementDailyLog(today, step.zikrKey, remaining);
         touchedZikrKeys.add(step.zikrKey);
-        if (stepDone < step.target &&
-            comboStepProgress[comboStepIndex] >= step.target) {
+        if (step.target > 0 &&
+            (newDone ~/ step.target) > (stepDone ~/ step.target)) {
           hitTarget = true;
         }
         remaining = 0;
@@ -746,10 +806,11 @@ class ZikrController extends ChangeNotifier {
 
     showArabic = false;
 
-    if (hitTarget) {
-      _triggerTargetFeedback();
+    final justCompletedCombo = !wasAlreadyCompleted && isComboCompleted;
+    if (hitTarget || justCompletedCombo) {
+      _triggerTargetFeedback(isComboCompletion: justCompletedCombo);
     }
-    if (!wasAlreadyCompleted && isComboCompleted) {
+    if (justCompletedCombo) {
       _completedComboTitle = combo.titleBn;
       _completedComboRevision++;
     }
@@ -942,6 +1003,9 @@ class ZikrController extends ChangeNotifier {
     if (vibrationEnabled == enabled) return;
     vibrationEnabled = enabled;
     notifyListeners();
+    if (enabled) {
+      unawaited(_triggerVibration(ZikrVibrationKind.toggleFeedback));
+    }
     await _saveSettings();
   }
 

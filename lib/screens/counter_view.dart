@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/sheets_and_dialogs.dart';
 import '../widgets/tap_circle_counter.dart';
 import '../widgets/tasbih_bead_lane.dart';
+import '../widgets/vibration_toggle_button.dart';
 import '../widgets/zikr_card.dart';
 
 /// Main Counter tab view: Zikr card, 3-card stat strip, Tasbih/Circle stage,
@@ -172,6 +173,7 @@ class _CounterViewState extends State<CounterView>
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _QuickPillButton(
                       label: ctrl.fmtDigits('-1'),
@@ -189,6 +191,7 @@ class _CounterViewState extends State<CounterView>
                       onTap: () =>
                           ctrl.applyDelta(33, showFeedbackToast: true),
                     ),
+                    VibrationToggleButton(controller: ctrl),
                   ],
                 ),
               ],
@@ -246,32 +249,7 @@ class _CounterViewState extends State<CounterView>
               label: '+ সংখ্যা',
               onTap: () => showBulkAddSheet(context, ctrl),
             ),
-            Tooltip(
-              message: 'ভাইব্রেশন চালু বা বন্ধ',
-              child: InkWell(
-                onTap: ctrl.toggleVibration,
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: ctrl.vibrationEnabled
-                        ? colors.accent
-                        : colors.surface,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    ctrl.vibrationEnabled
-                        ? Icons.vibration_rounded
-                        : Icons.phone_android_rounded,
-                    size: 18,
-                    color: ctrl.vibrationEnabled
-                        ? colors.accentText
-                        : colors.textMuted,
-                  ),
-                ),
-              ),
-            ),
+            VibrationToggleButton(controller: ctrl),
           ],
         ),
         const SizedBox(height: 18),

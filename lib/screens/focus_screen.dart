@@ -7,6 +7,7 @@ import '../state/zikr_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/tap_circle_counter.dart';
 import '../widgets/tasbih_bead_lane.dart';
+import '../widgets/vibration_toggle_button.dart';
 
 /// Distraction-free full-screen Focus Mode matching kaziazim.com/zikr.
 class FocusScreen extends StatefulWidget {
@@ -122,7 +123,10 @@ class _FocusScreenState extends State<FocusScreen>
                         ),
                       ),
                     ),
-                    const SizedBox(width: 42),
+                    VibrationToggleButton(
+                      controller: ctrl,
+                      size: 42,
+                    ),
                   ],
                 ),
               ),
