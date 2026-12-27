@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 
 import 'package:zikr/data/default_zikrs.dart';
+import 'package:zikr/data/zikr_hive_store.dart';
 import 'package:zikr/main.dart';
 import 'package:zikr/models/zikr_models.dart';
 import 'package:zikr/state/zikr_controller.dart';
@@ -11,11 +14,23 @@ import 'package:zikr/utils/formatters.dart';
 import 'package:zikr/widgets/tap_circle_counter.dart';
 import 'package:zikr/widgets/tasbih_bead_lane.dart';
 
+Future<(ZikrHiveStore, Directory)> _openTempStore() async {
+  final dir = await Directory.systemTemp.createTemp('zikr_hive_test_');
+  Hive.init(dir.path);
+  final store = await ZikrHiveStore.openBoxes();
+  return (store, dir);
+}
+
 Future<ZikrController> _createController({DateTime? now}) async {
-  SharedPreferences.setMockInitialValues({});
-  final prefs = await SharedPreferences.getInstance();
+  final (store, dir) = await _openTempStore();
+  addTearDown(() async {
+    await store.close();
+    if (dir.existsSync()) {
+      await dir.delete(recursive: true);
+    }
+  });
   final controller = ZikrController(
-    prefs: prefs,
+    store: store,
     clock: now != null ? () => now : null,
     enablePlatformPlugins: false,
   );
@@ -159,10 +174,15 @@ void main() {
     });
 
     test('custom zikr, custom combo, reorder, hide/restore, and persistence work', () async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
+      final (store, dir) = await _openTempStore();
+      addTearDown(() async {
+        await store.close();
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      });
       final ctrl = ZikrController(
-        prefs: prefs,
+        store: store,
         clock: () => DateTime(2026, 12, 26, 10, 0),
         enablePlatformPlugins: false,
       );
@@ -173,6 +193,7 @@ void main() {
       await ctrl.setNumeralStyle(NumeralStyle.latin);
       await ctrl.setCounterStyle(CounterStyle.circle);
       await ctrl.setTasbihSlideDir(TasbihSlideDir.up);
+      await ctrl.setSessionTarget('subhanallah', 40);
       await ctrl.addCustomZikr(
         titleBn: 'রব্বানা আতিনা',
         defaultTarget: 25,
@@ -192,9 +213,21 @@ void main() {
       expect(ctrl.hiddenBuiltinKeys.contains('ya_hannan_ya_mannan'), isTrue);
       await ctrl.applyDelta(12);
 
-      // Reload controller from same SharedPreferences
+      final regErr = await ctrl.registerLocalProfile(
+        name: 'Test User',
+        email: 'test@example.com',
+        password: 'password123',
+      );
+      expect(regErr, isNull);
+
+      // Reopen Hive boxes from disk to verify true persistence across restarts
+      await store.close();
+      Hive.init(dir.path);
+      final reopenedStore = await ZikrHiveStore.openBoxes();
+      addTearDown(reopenedStore.close);
+
       final reloaded = ZikrController(
-        prefs: prefs,
+        store: reopenedStore,
         clock: () => DateTime(2026, 12, 26, 10, 0),
         enablePlatformPlugins: false,
       );
@@ -205,22 +238,36 @@ void main() {
       expect(reloaded.numeralStyle, NumeralStyle.latin);
       expect(reloaded.counterStyle, CounterStyle.circle);
       expect(reloaded.tasbihSlideDir, TasbihSlideDir.up);
+      expect(reloaded.getTargetForZikr('subhanallah'), 40);
       expect(reloaded.customZikrs.length, 1);
       expect(reloaded.customCombos.length, 1);
       expect(reloaded.hiddenBuiltinKeys.contains('ya_hannan_ya_mannan'), isTrue);
       expect(reloaded.todayTotal, 12);
+      expect(reloaded.currentUser?.email, 'test@example.com');
 
-      // Reset counts only keeps custom zikrs and combos
+      // Verify logout + login reads profile from Hive profiles box
+      await reloaded.logoutToGuest();
+      expect(reloaded.isGuest, isTrue);
+      final loginErr = await reloaded.loginLocalProfile(
+        email: 'test@example.com',
+        password: 'password123',
+      );
+      expect(loginErr, isNull);
+      expect(reloaded.currentUser?.name, 'Test User');
+
+      // Reset counts only keeps custom zikrs, combos, and target overrides
       await reloaded.resetCountsOnly();
       expect(reloaded.todayTotal, 0);
+      expect(reloaded.getTargetForZikr('subhanallah'), 40);
       expect(reloaded.customZikrs.length, 1);
       expect(reloaded.customCombos.length, 1);
 
-      // Reset all data clears custom entries too
+      // Reset all data clears custom entries and target overrides too
       await reloaded.resetAllData();
       expect(reloaded.customZikrs, isEmpty);
       expect(reloaded.customCombos, isEmpty);
       expect(reloaded.hiddenBuiltinKeys, isEmpty);
+      expect(reloaded.getTargetForZikr('subhanallah'), 33);
     });
   });
 
@@ -231,7 +278,12 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final ctrl = await _createController(now: DateTime(2026, 12, 26, 10, 0));
+      // Use in-memory controller in widget test to avoid real disk I/O inside FakeAsync;
+      // real Hive disk persistence is verified in the ZikrController unit tests above.
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+      );
       await tester.pumpWidget(ZikrApp(controller: ctrl));
       await tester.pumpAndSettle();
 

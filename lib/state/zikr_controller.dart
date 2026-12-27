@@ -1,29 +1,25 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../data/default_zikrs.dart';
+import '../data/zikr_hive_store.dart';
 import '../models/zikr_models.dart';
 import '../utils/formatters.dart';
 
 /// Holds all persisted Zikr counter state, preferences, reports, and actions.
 class ZikrController extends ChangeNotifier {
   ZikrController({
-    SharedPreferences? prefs,
+    ZikrHiveStore? store,
     DateTime Function()? clock,
     bool enablePlatformPlugins = true,
-  })  : _prefs = prefs,
+  })  : _store = store,
         _clock = clock ?? DateTime.now,
         _enablePlatformPlugins = enablePlatformPlugins;
 
-  static const String _stateStorageKey = 'zikr_app_state_v1';
-  static const String _profilesStorageKey = 'zikr_local_profiles_v1';
-
-  SharedPreferences? _prefs;
+  ZikrHiveStore? _store;
   final DateTime Function() _clock;
   final bool _enablePlatformPlugins;
 
@@ -82,117 +78,53 @@ class ZikrController extends ChangeNotifier {
   String? get completedComboTitle => _completedComboTitle;
   int get completedComboRevision => _completedComboRevision;
 
-  /// Initializes state from [SharedPreferences].
+  /// Initializes state from Hive local storage.
   Future<void> init() async {
-    _prefs ??= await SharedPreferences.getInstance();
-    _loadFromPrefs();
+    _store ??= await ZikrHiveStore.open();
+    _loadFromStore();
     await _syncWakelock();
     notifyListeners();
   }
 
-  void _loadFromPrefs() {
-    final prefs = _prefs;
-    if (prefs == null) return;
-
-    final profilesRaw = prefs.getString(_profilesStorageKey);
-    if (profilesRaw != null && profilesRaw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(profilesRaw) as Map<String, dynamic>;
-        _registeredProfiles.clear();
-        for (final entry in decoded.entries) {
-          _registeredProfiles[entry.key] = LocalUserProfile.fromJson(
-            Map<String, dynamic>.from(entry.value as Map),
-          );
-        }
-      } catch (_) {}
-    }
-
-    final raw = prefs.getString(_stateStorageKey);
-    if (raw == null || raw.isEmpty) {
+  void _loadFromStore() {
+    final store = _store;
+    if (store == null) {
       _ensureIntegrity();
       return;
     }
 
-    try {
-      final map = jsonDecode(raw) as Map<String, dynamic>;
-      hasStarted = (map['has_started'] as bool?) ?? false;
-      themePreference = (map['theme'] as String?) == 'dark'
-          ? ThemePreference.dark
-          : ThemePreference.light;
-      numeralStyle = (map['numerals'] as String?) == 'latin'
-          ? NumeralStyle.latin
-          : NumeralStyle.bengali;
-      counterStyle = (map['counter_style'] as String?) == 'circle'
-          ? CounterStyle.circle
-          : CounterStyle.tasbih;
-      tasbihSlideDir = (map['tasbih_dir'] as String?) == 'up'
-          ? TasbihSlideDir.up
-          : TasbihSlideDir.down;
-      vibrationEnabled = (map['vibration'] as bool?) ?? true;
-      keepScreenOn = (map['keep_screen_on'] as bool?) ?? false;
+    final state = store.loadState();
+    hasStarted = state.hasStarted;
+    themePreference = state.themePreference;
+    numeralStyle = state.numeralStyle;
+    counterStyle = state.counterStyle;
+    tasbihSlideDir = state.tasbihSlideDir;
+    vibrationEnabled = state.vibrationEnabled;
+    keepScreenOn = state.keepScreenOn;
+    currentUser = state.currentUser;
 
-      final userJson = map['current_user'];
-      if (userJson is Map) {
-        currentUser =
-            LocalUserProfile.fromJson(Map<String, dynamic>.from(userJson));
-      }
+    _registeredProfiles
+      ..clear()
+      ..addAll(state.registeredProfiles);
 
-      customZikrs = ((map['custom_zikrs'] as List?) ?? [])
-          .map((e) => ZikrItem.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList();
-
-      final loadedOrder = ((map['zikr_order'] as List?) ?? [])
-          .map((e) => e.toString())
-          .toList();
-      if (loadedOrder.isNotEmpty) {
-        zikrOrder = loadedOrder;
-      }
-
-      hiddenBuiltinKeys = ((map['hidden_builtin_keys'] as List?) ?? [])
-          .map((e) => e.toString())
-          .toSet();
-
-      customCombos = ((map['custom_combos'] as List?) ?? [])
-          .map((e) => ZikrCombo.fromJson(Map<String, dynamic>.from(e as Map)))
-          .toList();
-
-      activeZikrKey =
-          (map['active_zikr_key'] as String?) ?? kBuiltinZikrs.first.key;
-      activeComboKey = map['active_combo_key'] as String?;
-      comboStepIndex = (map['combo_step_index'] as num?)?.toInt() ?? 0;
-      comboStepProgress = ((map['combo_step_progress'] as List?) ?? [])
-          .map((e) => (e as num).toInt())
-          .toList();
-
-      final roundsRaw = map['round_counts'];
-      if (roundsRaw is Map) {
-        roundCounts = roundsRaw.map(
-          (k, v) => MapEntry(k.toString(), (v as num).toInt()),
-        );
-      }
-
-      final overridesRaw = map['target_overrides'];
-      if (overridesRaw is Map) {
-        sessionTargetOverrides = overridesRaw.map(
-          (k, v) => MapEntry(k.toString(), (v as num).toInt()),
-        );
-      }
-
-      final logsRaw = map['daily_logs'];
-      if (logsRaw is Map) {
-        dailyLogs = {};
-        for (final dateEntry in logsRaw.entries) {
-          final inner = dateEntry.value;
-          if (inner is Map) {
-            dailyLogs[dateEntry.key.toString()] = inner.map(
-              (k, v) => MapEntry(k.toString(), (v as num).toInt()),
-            );
-          }
-        }
-      }
-    } catch (_) {
-      // Fallback safely on malformed data
+    customZikrs = List<ZikrItem>.from(state.customZikrs);
+    if (state.zikrOrder.isNotEmpty) {
+      zikrOrder = List<String>.from(state.zikrOrder);
     }
+    hiddenBuiltinKeys = Set<String>.from(state.hiddenBuiltinKeys);
+    customCombos = List<ZikrCombo>.from(state.customCombos);
+
+    activeZikrKey = state.activeZikrKey ?? kBuiltinZikrs.first.key;
+    activeComboKey = state.activeComboKey;
+    comboStepIndex = state.comboStepIndex;
+    comboStepProgress = List<int>.from(state.comboStepProgress);
+
+    roundCounts = Map<String, int>.from(state.roundCounts);
+    sessionTargetOverrides = Map<String, int>.from(state.sessionTargetOverrides);
+    dailyLogs = {
+      for (final entry in state.dailyLogs.entries)
+        entry.key: Map<String, int>.from(entry.value),
+    };
 
     _ensureIntegrity();
   }
@@ -246,40 +178,31 @@ class ZikrController extends ChangeNotifier {
     comboStepIndex = comboStepIndex.clamp(0, combo.steps.length - 1);
   }
 
-  Future<void> _saveState() async {
-    final prefs = _prefs;
-    if (prefs == null) return;
-    final payload = {
-      'has_started': hasStarted,
-      'theme': themePreference == ThemePreference.dark ? 'dark' : 'light',
-      'numerals': numeralStyle == NumeralStyle.latin ? 'latin' : 'bengali',
-      'counter_style': counterStyle == CounterStyle.circle ? 'circle' : 'tasbih',
-      'tasbih_dir': tasbihSlideDir == TasbihSlideDir.up ? 'up' : 'down',
-      'vibration': vibrationEnabled,
-      'keep_screen_on': keepScreenOn,
-      'current_user': currentUser?.toJson(),
-      'custom_zikrs': customZikrs.map((z) => z.toJson()).toList(),
-      'zikr_order': zikrOrder,
-      'hidden_builtin_keys': hiddenBuiltinKeys.toList(),
-      'custom_combos': customCombos.map((c) => c.toJson()).toList(),
-      'active_zikr_key': activeZikrKey,
-      'active_combo_key': activeComboKey,
-      'combo_step_index': comboStepIndex,
-      'combo_step_progress': comboStepProgress,
-      'round_counts': roundCounts,
-      'target_overrides': sessionTargetOverrides,
-      'daily_logs': dailyLogs,
-    };
-    await prefs.setString(_stateStorageKey, jsonEncode(payload));
+  Future<void> _saveSettings() async {
+    final store = _store;
+    if (store == null) return;
+    await store.saveSettings(
+      hasStarted: hasStarted,
+      themePreference: themePreference,
+      numeralStyle: numeralStyle,
+      counterStyle: counterStyle,
+      tasbihSlideDir: tasbihSlideDir,
+      vibrationEnabled: vibrationEnabled,
+      keepScreenOn: keepScreenOn,
+      currentUser: currentUser,
+      customZikrs: customZikrs,
+      zikrOrder: zikrOrder,
+      hiddenBuiltinKeys: hiddenBuiltinKeys,
+      customCombos: customCombos,
+      activeZikrKey: activeZikrKey,
+      activeComboKey: activeComboKey,
+      comboStepIndex: comboStepIndex,
+      comboStepProgress: comboStepProgress,
+    );
   }
 
-  Future<void> _saveProfiles() async {
-    final prefs = _prefs;
-    if (prefs == null) return;
-    final encoded = _registeredProfiles.map(
-      (k, v) => MapEntry(k, v.toJson()),
-    );
-    await prefs.setString(_profilesStorageKey, jsonEncode(encoded));
+  Future<void> _persistProfile(String email, LocalUserProfile profile) async {
+    await _store?.saveProfile(email, profile);
   }
 
   Future<void> _syncWakelock() async {
@@ -632,7 +555,14 @@ class ZikrController extends ChangeNotifier {
     comboStepProgress = snap.comboStepProgress;
     toastMessage = null;
     toastHasUndo = false;
-    await _saveState();
+    final store = _store;
+    if (store != null) {
+      await store.replaceCounts(
+        roundCounts: roundCounts,
+        dailyLogs: dailyLogs,
+      );
+      await _saveSettings();
+    }
     notifyListeners();
   }
 
@@ -689,8 +619,10 @@ class ZikrController extends ChangeNotifier {
     }
 
     final newRound = currentRound + effectiveDelta;
+    final today = now;
+    final todayKey = ZikrFormatters.dateKey(today);
     roundCounts[activeZikrKey] = newRound;
-    _incrementDailyLog(now, activeZikrKey, effectiveDelta);
+    _incrementDailyLog(today, activeZikrKey, effectiveDelta);
     showArabic = false;
 
     final target = currentTarget;
@@ -707,7 +639,13 @@ class ZikrController extends ChangeNotifier {
       notifyListeners();
     }
 
-    await _saveState();
+    final store = _store;
+    if (store != null) {
+      await Future.wait([
+        store.saveRoundCount(activeZikrKey, newRound),
+        store.saveDailyLog(todayKey, dailyLogs[todayKey]),
+      ]);
+    }
     return true;
   }
 
@@ -717,6 +655,8 @@ class ZikrController extends ChangeNotifier {
     required bool showFeedbackToast,
   }) async {
     _alignComboProgress(combo);
+    final today = now;
+    final todayKey = ZikrFormatters.dateKey(today);
 
     if (delta < 0) {
       // Decrement current step if > 0; if at 0, step back to previous step with progress.
@@ -734,8 +674,9 @@ class ZikrController extends ChangeNotifier {
       comboStepIndex = idx;
       comboStepProgress[idx] -= take;
       final stepKey = combo.steps[idx].zikrKey;
-      roundCounts[stepKey] = math.max(0, (roundCounts[stepKey] ?? 0) - take);
-      _incrementDailyLog(now, stepKey, -take);
+      final updatedRound = math.max(0, (roundCounts[stepKey] ?? 0) - take);
+      roundCounts[stepKey] = updatedRound;
+      _incrementDailyLog(today, stepKey, -take);
       showArabic = false;
 
       if (snap != null) {
@@ -744,7 +685,17 @@ class ZikrController extends ChangeNotifier {
       } else {
         notifyListeners();
       }
-      await _saveState();
+      final store = _store;
+      if (store != null) {
+        await Future.wait([
+          store.saveRoundCount(stepKey, updatedRound),
+          store.saveDailyLog(todayKey, dailyLogs[todayKey]),
+          store.saveComboProgress(
+            stepIndex: comboStepIndex,
+            stepProgress: comboStepProgress,
+          ),
+        ]);
+      }
       return true;
     }
 
@@ -756,6 +707,7 @@ class ZikrController extends ChangeNotifier {
     final wasAlreadyCompleted = isComboCompleted;
     var remaining = delta;
     var hitTarget = false;
+    final touchedZikrKeys = <String>{};
 
     while (remaining > 0) {
       final step = combo.steps[comboStepIndex];
@@ -771,7 +723,8 @@ class ZikrController extends ChangeNotifier {
         final take = math.min(remaining, need);
         comboStepProgress[comboStepIndex] = stepDone + take;
         roundCounts[step.zikrKey] = (roundCounts[step.zikrKey] ?? 0) + take;
-        _incrementDailyLog(now, step.zikrKey, take);
+        _incrementDailyLog(today, step.zikrKey, take);
+        touchedZikrKeys.add(step.zikrKey);
         remaining -= take;
 
         if (comboStepProgress[comboStepIndex] >= step.target) {
@@ -781,7 +734,8 @@ class ZikrController extends ChangeNotifier {
       } else {
         comboStepProgress[comboStepIndex] = stepDone + remaining;
         roundCounts[step.zikrKey] = (roundCounts[step.zikrKey] ?? 0) + remaining;
-        _incrementDailyLog(now, step.zikrKey, remaining);
+        _incrementDailyLog(today, step.zikrKey, remaining);
+        touchedZikrKeys.add(step.zikrKey);
         if (stepDone < step.target &&
             comboStepProgress[comboStepIndex] >= step.target) {
           hitTarget = true;
@@ -807,7 +761,18 @@ class ZikrController extends ChangeNotifier {
       notifyListeners();
     }
 
-    await _saveState();
+    final store = _store;
+    if (store != null) {
+      await Future.wait([
+        for (final key in touchedZikrKeys)
+          store.saveRoundCount(key, roundCounts[key] ?? 0),
+        store.saveDailyLog(todayKey, dailyLogs[todayKey]),
+        store.saveComboProgress(
+          stepIndex: comboStepIndex,
+          stepProgress: comboStepProgress,
+        ),
+      ]);
+    }
     return true;
   }
 
@@ -825,7 +790,7 @@ class ZikrController extends ChangeNotifier {
     _undoSnapshot = _captureSnapshot('রাউন্ড জিরো করা হয়েছে');
     roundCounts[activeZikrKey] = 0;
     showToast('রাউন্ড জিরো করা হয়েছে', withUndo: true);
-    await _saveState();
+    await _store?.saveRoundCount(activeZikrKey, 0);
   }
 
   Future<void> resetComboProgress() async {
@@ -836,7 +801,10 @@ class ZikrController extends ChangeNotifier {
     comboStepProgress = List<int>.filled(combo.steps.length, 0);
     showArabic = false;
     showToast('সেট আবার শুরু করা হয়েছে', withUndo: true);
-    await _saveState();
+    await _store?.saveComboProgress(
+      stepIndex: comboStepIndex,
+      stepProgress: comboStepProgress,
+    );
   }
 
   /// Adds an entry for a past date (from Reports -> `+ আগের দিন`).
@@ -853,11 +821,12 @@ class ZikrController extends ChangeNotifier {
     }
     if (count <= 0) return false;
 
+    final chosenKey = ZikrFormatters.dateKey(chosen);
     final msg = '+${fmtInt(count)} যোগ হয়েছে';
     _undoSnapshot = _captureSnapshot(msg);
     _incrementDailyLog(chosen, zikrKey, count);
     showToast(msg, withUndo: true);
-    await _saveState();
+    await _store?.saveDailyLog(chosenKey, dailyLogs[chosenKey]);
     return true;
   }
 
@@ -873,7 +842,7 @@ class ZikrController extends ChangeNotifier {
     comboStepProgress = [];
     showArabic = false;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> selectCombo(String comboKey) async {
@@ -884,7 +853,7 @@ class ZikrController extends ChangeNotifier {
     comboStepProgress = List<int>.filled(combo.steps.length, 0);
     showArabic = false;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> selectComboStep(int index) async {
@@ -893,7 +862,7 @@ class ZikrController extends ChangeNotifier {
     comboStepIndex = index;
     showArabic = false;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   void toggleShowArabic() {
@@ -905,7 +874,7 @@ class ZikrController extends ChangeNotifier {
     final clamped = target.clamp(1, 1000000);
     sessionTargetOverrides[zikrKey] = clamped;
     notifyListeners();
-    await _saveState();
+    await _store?.saveTargetOverride(zikrKey, clamped);
   }
 
   void setTabIndex(int index) {
@@ -938,42 +907,42 @@ class ZikrController extends ChangeNotifier {
         ? ThemePreference.dark
         : ThemePreference.light;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> setTheme(ThemePreference pref) async {
     if (themePreference == pref) return;
     themePreference = pref;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> setNumeralStyle(NumeralStyle style) async {
     if (numeralStyle == style) return;
     numeralStyle = style;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> setCounterStyle(CounterStyle style) async {
     if (counterStyle == style) return;
     counterStyle = style;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> setTasbihSlideDir(TasbihSlideDir dir) async {
     if (tasbihSlideDir == dir) return;
     tasbihSlideDir = dir;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> setVibrationEnabled(bool enabled) async {
     if (vibrationEnabled == enabled) return;
     vibrationEnabled = enabled;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> toggleVibration() async {
@@ -985,7 +954,7 @@ class ZikrController extends ChangeNotifier {
     keepScreenOn = enabled;
     await _syncWakelock();
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   // ---------------------------------------------------------------------------
@@ -1012,7 +981,7 @@ class ZikrController extends ChangeNotifier {
     customZikrs.add(item);
     zikrOrder.insert(0, key);
     showToast('নতুন কাস্টম জিকির যুক্ত হয়েছে');
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> updateCustomZikr({
@@ -1033,7 +1002,7 @@ class ZikrController extends ChangeNotifier {
       defaultTarget: defaultTarget.clamp(1, 1000000),
     );
     showToast('কাস্টম জিকির আপডেট হয়েছে');
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> deleteCustomZikr(String key) async {
@@ -1051,7 +1020,14 @@ class ZikrController extends ChangeNotifier {
     customCombos.removeWhere((c) => c.steps.length < 2);
     _ensureIntegrity();
     notifyListeners();
-    await _saveState();
+    final store = _store;
+    if (store != null) {
+      await Future.wait([
+        store.deleteTargetOverride(key),
+        store.saveRoundCount(key, 0),
+        _saveSettings(),
+      ]);
+    }
   }
 
   Future<void> reorderActiveZikrs(int oldIndex, int newIndex) async {
@@ -1074,7 +1050,7 @@ class ZikrController extends ChangeNotifier {
       ...hiddenBuiltinKeys,
     ];
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> hideBuiltinZikr(String key) async {
@@ -1086,7 +1062,7 @@ class ZikrController extends ChangeNotifier {
     hiddenBuiltinKeys.add(key);
     _ensureIntegrity();
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> restoreBuiltinZikr(String key) async {
@@ -1096,7 +1072,7 @@ class ZikrController extends ChangeNotifier {
     }
     _ensureIntegrity();
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   // ---------------------------------------------------------------------------
@@ -1116,7 +1092,7 @@ class ZikrController extends ChangeNotifier {
     );
     customCombos.add(combo);
     showToast('নতুন জিকির সেট তৈরি হয়েছে');
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> updateCustomCombo({
@@ -1134,7 +1110,7 @@ class ZikrController extends ChangeNotifier {
       _alignComboProgress(customCombos[idx]);
     }
     showToast('জিকির সেট আপডেট হয়েছে');
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<void> deleteCustomCombo(String key) async {
@@ -1145,7 +1121,7 @@ class ZikrController extends ChangeNotifier {
       comboStepProgress = [];
     }
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   // ---------------------------------------------------------------------------
@@ -1156,7 +1132,7 @@ class ZikrController extends ChangeNotifier {
     hasStarted = true;
     currentUser = null;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
   }
 
   Future<String?> registerLocalProfile({
@@ -1180,8 +1156,8 @@ class ZikrController extends ChangeNotifier {
     _registeredProfiles[cleanEmail] = profile;
     currentUser = profile;
     hasStarted = true;
-    await _saveProfiles();
-    await _saveState();
+    await _persistProfile(cleanEmail, profile);
+    await _saveSettings();
     showToast('স্বাগতম, $cleanName!');
     return null;
   }
@@ -1205,7 +1181,7 @@ class ZikrController extends ChangeNotifier {
     }
     currentUser = existing;
     hasStarted = true;
-    await _saveState();
+    await _saveSettings();
     showToast('লগইন সফল হয়েছে');
     return null;
   }
@@ -1213,7 +1189,7 @@ class ZikrController extends ChangeNotifier {
   Future<void> logoutToGuest() async {
     currentUser = null;
     notifyListeners();
-    await _saveState();
+    await _saveSettings();
     showToast('গেস্ট মোডে ফিরে এসেছেন');
   }
 
@@ -1230,7 +1206,11 @@ class ZikrController extends ChangeNotifier {
       comboStepProgress = List<int>.filled(activeCombo!.steps.length, 0);
     }
     showToast('সব কাউন্ট মুছে ফেলা হয়েছে');
-    await _saveState();
+    final store = _store;
+    if (store != null) {
+      await store.clearCounts();
+      await _saveSettings();
+    }
   }
 
   Future<void> resetAllData() async {
@@ -1248,6 +1228,10 @@ class ZikrController extends ChangeNotifier {
     comboStepProgress = [];
     showArabic = false;
     showToast('সব ডাটা রিসেট করা হয়েছে');
-    await _saveState();
+    final store = _store;
+    if (store != null) {
+      await store.clearCountsAndTargets();
+      await _saveSettings();
+    }
   }
 }

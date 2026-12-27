@@ -11,8 +11,9 @@ dependencies:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
-  shared_preferences: ^2.5.5
   wakelock_plus: ^1.4.0
+  hive_ce: ^2.26.7
+  hive_ce_flutter: ^2.3.4
 
 dev_dependencies:
   flutter_test:
