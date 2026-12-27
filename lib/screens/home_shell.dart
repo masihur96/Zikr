@@ -97,72 +97,80 @@ class _HomeShellState extends State<HomeShell> {
     final screenW = MediaQuery.sizeOf(context).width;
     final wideViewport = screenW >= 450;
 
-    return Focus(
-      focusNode: _keyboardFocusNode,
-      autofocus: true,
-      onKeyEvent: _handleKeyEvent,
-      child: Scaffold(
-        backgroundColor: wideViewport ? colors.outerBg : colors.bg,
-        body: Center(
-          child: Container(
-            width: wideViewport ? 430 : double.infinity,
-            height: double.infinity,
-            decoration: BoxDecoration(
-              color: colors.bg,
-              boxShadow: wideViewport
-                  ? [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: colors.isDark ? 0.45 : 0.08,
+    return PopScope(
+      canPop: !ctrl.focusModeOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && ctrl.focusModeOpen) {
+          ctrl.setFocusMode(false);
+        }
+      },
+      child: Focus(
+        focusNode: _keyboardFocusNode,
+        autofocus: true,
+        onKeyEvent: _handleKeyEvent,
+        child: Scaffold(
+          backgroundColor: wideViewport ? colors.outerBg : colors.bg,
+          body: Center(
+            child: Container(
+              width: wideViewport ? 430 : double.infinity,
+              height: double.infinity,
+              decoration: BoxDecoration(
+                color: colors.bg,
+                boxShadow: wideViewport
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: colors.isDark ? 0.45 : 0.08,
+                          ),
+                          blurRadius: 28,
                         ),
-                        blurRadius: 28,
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Stack(
-              children: [
-                // Main App Shell
-                SafeArea(
-                  child: Column(
-                    children: [
-                      _TopBar(controller: ctrl),
-                      if (ctrl.isGuest && ctrl.currentTabIndex == 0)
-                        _GuestBanner(controller: ctrl),
-                      Expanded(
-                        child: IndexedStack(
-                          index: ctrl.currentTabIndex,
-                          children: [
-                            CounterView(controller: ctrl),
-                            ReportsView(controller: ctrl),
-                          ],
+                      ]
+                    : null,
+              ),
+              child: Stack(
+                children: [
+                  // Main App Shell
+                  SafeArea(
+                    child: Column(
+                      children: [
+                        _TopBar(controller: ctrl),
+                        if (ctrl.isGuest && ctrl.currentTabIndex == 0)
+                          _GuestBanner(controller: ctrl),
+                        Expanded(
+                          child: IndexedStack(
+                            index: ctrl.currentTabIndex,
+                            children: [
+                              CounterView(controller: ctrl),
+                              ReportsView(controller: ctrl),
+                            ],
+                          ),
                         ),
-                      ),
-                      _BottomNavBar(controller: ctrl),
-                    ],
-                  ),
-                ),
-
-                // Focus Mode Fullscreen Overlay
-                if (ctrl.focusModeOpen)
-                  Positioned.fill(
-                    child: FocusScreen(controller: ctrl),
-                  ),
-
-                // Bottom Undo Toast Pill
-                if (ctrl.toastMessage != null)
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: ctrl.focusModeOpen ? 24 : 76,
-                    child: _UndoToastPill(
-                      message: ctrl.toastMessage!,
-                      hasUndo: ctrl.toastHasUndo,
-                      onUndo: ctrl.undoLastAction,
-                      onDismiss: ctrl.dismissToast,
+                        _BottomNavBar(controller: ctrl),
+                      ],
                     ),
                   ),
-              ],
+
+                  // Focus Mode Fullscreen Overlay
+                  if (ctrl.focusModeOpen)
+                    Positioned.fill(
+                      child: FocusScreen(controller: ctrl),
+                    ),
+
+                  // Bottom Undo Toast Pill
+                  if (ctrl.toastMessage != null)
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: ctrl.focusModeOpen ? 24 : 76,
+                      child: _UndoToastPill(
+                        message: ctrl.toastMessage!,
+                        hasUndo: ctrl.toastHasUndo,
+                        onUndo: ctrl.undoLastAction,
+                        onDismiss: ctrl.dismissToast,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

@@ -387,9 +387,11 @@ void main() {
       expect(ctrl.currentCount, 13);
       expect(ctrl.showArabic, isFalse);
 
-      // Switch to Focus mode (Tasbih): tapping left area counts +1, toggle vibration back ON, return
+      // Switch to Focus mode (Tasbih): tapping left area counts +1, toggle vibration back ON,
+      // and system back closes Focus mode via PopScope before allowing normal back navigation
       await tester.tap(find.text('ফোকাস'));
       await tester.pumpAndSettle();
+      expect(ctrl.focusModeOpen, isTrue);
       expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
       await tester.tap(find.text('/ ৩৩'));
       await tester.pumpAndSettle();
@@ -397,8 +399,15 @@ void main() {
       await tester.tap(find.byType(VibrationToggleButton).last);
       await tester.pumpAndSettle();
       expect(ctrl.vibrationEnabled, isTrue);
-      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
+      expect(ctrl.focusModeOpen, isFalse);
+      expect(find.text('কাউন্টার'), findsOneWidget);
+      final popScope = tester.widget<PopScope<dynamic>>(
+        find.byWidgetPredicate((w) => w is PopScope),
+      );
+      expect(popScope.canPop, isTrue);
 
       // Switch to Reports tab
       await tester.tap(find.text('হিসাব'));
