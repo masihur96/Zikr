@@ -100,7 +100,7 @@ class ZikrController extends ChangeNotifier {
   bool volumeDownCounts = false;
 
   // Session / UI state
-  bool hasStarted = false;
+  bool hasStarted = true;
   bool showArabic = false;
   bool focusModeOpen = false;
   int currentTabIndex = 0; // 0 = Counter, 1 = Reports

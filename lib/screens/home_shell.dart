@@ -8,14 +8,13 @@ import '../state/zikr_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/sheets_and_dialogs.dart';
 import 'alarm_sheet.dart';
-import 'auth_screen.dart';
 import 'counter_view.dart';
 import 'focus_screen.dart';
 import 'reports_view.dart';
 import 'settings_sheet.dart';
 
 /// Root responsive mobile-first shell (`max-width: 430`) with TopBar,
-/// Guest Banner, Bottom Navigation, Focus Mode overlay, Undo Toast, and Keyboard shortcuts.
+/// Bottom Navigation, Focus Mode overlay, Undo Toast, and Keyboard shortcuts.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.controller});
 
@@ -174,8 +173,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                             controller: ctrl,
                             prompt: ctrl.activeSnoozePrompt!,
                           ),
-                        if (ctrl.isGuest && ctrl.currentTabIndex == 0)
-                          _GuestBanner(controller: ctrl),
                         Expanded(
                           child: IndexedStack(
                             index: ctrl.currentTabIndex,
@@ -406,65 +403,6 @@ class _AlarmSnoozeBanner extends StatelessWidget {
             icon: Icon(Icons.close_rounded, size: 17, color: colors.textMuted),
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
             padding: EdgeInsets.zero,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GuestBanner extends StatelessWidget {
-  const _GuestBanner({required this.controller});
-  final ZikrController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.zikrColors;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 4, 14, 2),
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              controller.tr.guestBannerText,
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.35,
-                color: colors.textMuted,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => AuthScreen(
-                    controller: controller,
-                    isModal: true,
-                  ),
-                ),
-              );
-            },
-            style: TextButton.styleFrom(
-              backgroundColor: colors.accent,
-              foregroundColor: colors.accentText,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            child: Text(
-              controller.tr.openAccountBtn,
-              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
-            ),
           ),
         ],
       ),

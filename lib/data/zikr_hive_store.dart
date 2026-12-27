@@ -249,7 +249,7 @@ class ZikrHiveStore {
     }
 
     return ZikrStoredState(
-      hasStarted: (settingsBox.get(_kHasStarted) as bool?) ?? false,
+      hasStarted: (settingsBox.get(_kHasStarted) as bool?) ?? true,
       themePreference: _parseThemePreference(settingsBox.get(_kTheme)),
       appLanguage: settingsBox.get(_kLanguage) == 'en'
           ? AppLanguage.en

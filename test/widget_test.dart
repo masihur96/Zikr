@@ -10,6 +10,7 @@ import 'package:zikr/data/default_zikrs.dart';
 import 'package:zikr/data/zikr_hive_store.dart';
 import 'package:zikr/main.dart';
 import 'package:zikr/models/zikr_models.dart';
+import 'package:zikr/screens/auth_screen.dart';
 import 'package:zikr/services/home_widget_service.dart';
 import 'package:zikr/services/report_export_service.dart';
 import 'package:zikr/services/volume_button_service.dart';
@@ -619,7 +620,7 @@ void main() {
   });
 
   group('Widget smoke & flow tests', () {
-    testWidgets('guest onboarding -> counter -> arabic -> focus -> reports -> settings',
+    testWidgets('direct launch -> counter -> arabic -> focus -> reports -> settings',
         (tester) async {
       tester.view.physicalSize = const Size(430, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -634,10 +635,9 @@ void main() {
       await tester.pumpWidget(ZikrApp(controller: ctrl));
       await tester.pumpAndSettle();
 
-      // Onboarding Auth screen shown initially
-      expect(find.text('লগইন ছাড়াই শুরু করুন'), findsOneWidget);
-      await tester.tap(find.text('লগইন ছাড়াই শুরু করুন'));
-      await tester.pumpAndSettle();
+      // Opens directly to Main Counter screen without upfront Auth gate or guest banner
+      expect(find.text('লগইন ছাড়াই শুরু করুন'), findsNothing);
+      expect(find.text('অ্যাকাউন্ট খুলুন'), findsNothing);
 
       // Main Counter screen in Tasbih mode has identical Quick Actions + Tap-to-count
       expect(find.text('সুবহানাল্লাহ'), findsOneWidget);
@@ -800,6 +800,57 @@ void main() {
       expect(ctrl.isDarkMode, isTrue);
       expect(ctrl.useBengaliDigits, isFalse);
       expect(find.text('49'), findsWidgets);
+    });
+
+    testWidgets('opens AuthScreen on demand from Settings to sign up and sign out',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 27, 9, 0),
+        enablePlatformPlugins: false,
+      );
+      await tester.pumpWidget(ZikrApp(controller: ctrl));
+      await tester.pumpAndSettle();
+
+      // Directly on Counter
+      expect(find.text('সুবহানাল্লাহ'), findsOneWidget);
+
+      // Open Settings -> Sign In / Sign Up opens modal AuthScreen
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('লগইন / সাইনআপ'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AuthScreen), findsOneWidget);
+      await tester.tap(find.text('অ্যাকাউন্ট খুলুন'));
+      await tester.pumpAndSettle();
+
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), 'Kazi Azim');
+      await tester.enterText(fields.at(1), 'azim@example.com');
+      await tester.enterText(fields.at(2), 'secret123');
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.widgetWithText(FilledButton, 'অ্যাকাউন্ট খুলুন'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'অ্যাকাউন্ট খুলুন'));
+      await tester.pumpAndSettle();
+
+      // Returns to Settings signed in cleanly, then can sign out to guest
+      expect(find.byType(AuthScreen), findsNothing);
+      expect(ctrl.isGuest, isFalse);
+      expect(find.text('Kazi Azim'), findsOneWidget);
+      expect(find.text('লগআউট'), findsOneWidget);
+
+      await tester.tap(find.text('লগআউট'));
+      await tester.pumpAndSettle();
+      expect(ctrl.isGuest, isTrue);
+      expect(find.text('লগইন / সাইনআপ'), findsOneWidget);
     });
 
     testWidgets('combo step editor keeps stable keys and custom zikr delete warns of combo impact',

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'state/zikr_controller.dart';
 import 'theme/app_theme.dart';
@@ -40,9 +39,7 @@ class ZikrApp extends StatelessWidget {
           theme: buildZikrTheme(ZikrColors.light),
           darkTheme: buildZikrTheme(darkColors),
           themeMode: themeMode,
-          home: controller.hasStarted
-              ? HomeShell(controller: controller)
-              : AuthScreen(controller: controller),
+          home: HomeShell(controller: controller),
         );
       },
     );
