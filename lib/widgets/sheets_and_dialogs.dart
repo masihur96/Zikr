@@ -153,6 +153,7 @@ class _ZikrPickerSheet extends StatefulWidget {
 
 class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
   String _query = '';
+  bool _favoritesOnly = false;
 
   @override
   Widget build(BuildContext context) {
@@ -163,17 +164,21 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
         final ctrl = widget.controller;
         final q = _query.trim().toLowerCase();
 
+        bool matchesZikr(ZikrItem z) {
+          if (q.isEmpty) return true;
+          return z.titleBn.toLowerCase().contains(q) ||
+              z.meaningBn.toLowerCase().contains(q) ||
+              z.arabic.contains(q);
+        }
+
         final combos = ctrl.allCombos.where((c) {
           if (q.isEmpty) return true;
           return c.titleBn.toLowerCase().contains(q);
         }).toList();
 
-        final zikrs = ctrl.activeZikrs.where((z) {
-          if (q.isEmpty) return true;
-          return z.titleBn.toLowerCase().contains(q) ||
-              z.meaningBn.toLowerCase().contains(q) ||
-              z.arabic.contains(q);
-        }).toList();
+        final allFavorites = ctrl.favoriteZikrs;
+        final filteredFavorites = allFavorites.where(matchesZikr).toList();
+        final zikrs = ctrl.activeZikrs.where(matchesZikr).toList();
 
         return DraggableScrollableSheet(
           expand: false,
@@ -252,72 +257,177 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  // All vs Favourite filter tabs
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        _PickerFilterTab(
+                          label: 'সব জিকির',
+                          selected: !_favoritesOnly,
+                          onTap: () => setState(() => _favoritesOnly = false),
+                        ),
+                        _PickerFilterTab(
+                          label: 'Favourite (${ctrl.fmtInt(allFavorites.length)})',
+                          selected: _favoritesOnly,
+                          onTap: () => setState(() => _favoritesOnly = true),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   Expanded(
                     child: ListView(
                       controller: scrollController,
-                      children: [
-                        if (combos.isNotEmpty) ...[
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(
-                              'জিকির সেট (পরপর পড়া)',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: colors.textMuted,
-                              ),
-                            ),
-                          ),
-                          for (final combo in combos)
-                            _PickerComboTile(
-                              combo: combo,
-                              controller: ctrl,
-                              isSelected: ctrl.activeComboKey == combo.key,
-                              onTap: () {
-                                ctrl.selectCombo(combo.key);
-                                Navigator.of(context).pop();
-                              },
-                            ),
-                          const SizedBox(height: 12),
-                        ],
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            'সবার জন্য সাধারণ জিকির',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: colors.textMuted,
-                            ),
-                          ),
-                        ),
-                        if (zikrs.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 28),
-                            child: Center(
-                              child: Text(
-                                'কোনো জিকির পাওয়া যায়নি',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  color: colors.textMuted,
+                      children: _favoritesOnly
+                          ? [
+                              if (filteredFavorites.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 34,
+                                    horizontal: 12,
+                                  ),
+                                  child: Text(
+                                    allFavorites.isEmpty
+                                        ? 'এখনো কোনো পছন্দের জিকির পিন করা হয়নি।\nতারকা (★) বাটনে ট্যাপ করে পিন করুন।'
+                                        : 'কোনো Favourite জিকির পাওয়া যায়নি',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      height: 1.5,
+                                      color: colors.textMuted,
+                                    ),
+                                  ),
+                                )
+                              else
+                                for (final z in filteredFavorites)
+                                  _PickerZikrTile(
+                                    zikr: z,
+                                    targetText: ctrl
+                                        .fmtInt(ctrl.getTargetForZikr(z.key)),
+                                    isSelected: !ctrl.isComboMode &&
+                                        ctrl.activeZikrKey == z.key,
+                                    isFavorite: true,
+                                    onToggleFavorite: () =>
+                                        ctrl.toggleFavoriteZikr(z.key),
+                                    onTap: () {
+                                      ctrl.selectZikr(z.key);
+                                      Navigator.of(context).pop();
+                                    },
+                                  ),
+                            ]
+                          : [
+                              if (filteredFavorites.isNotEmpty) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.star_rounded,
+                                        size: 15,
+                                        color: colors.textMuted,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        'পছন্দের জিকির (Pinned)',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                for (final z in filteredFavorites)
+                                  _PickerZikrTile(
+                                    zikr: z,
+                                    targetText: ctrl
+                                        .fmtInt(ctrl.getTargetForZikr(z.key)),
+                                    isSelected: !ctrl.isComboMode &&
+                                        ctrl.activeZikrKey == z.key,
+                                    isFavorite: true,
+                                    onToggleFavorite: () =>
+                                        ctrl.toggleFavoriteZikr(z.key),
+                                    onTap: () {
+                                      ctrl.selectZikr(z.key);
+                                      Navigator.of(context).pop();
+                                    },
+                                  ),
+                                const SizedBox(height: 12),
+                              ],
+                              if (combos.isNotEmpty) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Text(
+                                    'জিকির সেট (পরপর পড়া)',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: colors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                                for (final combo in combos)
+                                  _PickerComboTile(
+                                    combo: combo,
+                                    controller: ctrl,
+                                    isSelected:
+                                        ctrl.activeComboKey == combo.key,
+                                    onTap: () {
+                                      ctrl.selectCombo(combo.key);
+                                      Navigator.of(context).pop();
+                                    },
+                                  ),
+                                const SizedBox(height: 12),
+                              ],
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Text(
+                                  'সবার জন্য সাধারণ জিকির',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.textMuted,
+                                  ),
                                 ),
                               ),
-                            ),
-                          )
-                        else
-                          for (final z in zikrs)
-                            _PickerZikrTile(
-                              zikr: z,
-                              targetText: ctrl.fmtInt(ctrl.getTargetForZikr(z.key)),
-                              isSelected: !ctrl.isComboMode &&
-                                  ctrl.activeZikrKey == z.key,
-                              onTap: () {
-                                ctrl.selectZikr(z.key);
-                                Navigator.of(context).pop();
-                              },
-                            ),
-                      ],
+                              if (zikrs.isEmpty)
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 28),
+                                  child: Center(
+                                    child: Text(
+                                      'কোনো জিকির পাওয়া যায়নি',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: colors.textMuted,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                for (final z in zikrs)
+                                  _PickerZikrTile(
+                                    zikr: z,
+                                    targetText: ctrl
+                                        .fmtInt(ctrl.getTargetForZikr(z.key)),
+                                    isSelected: !ctrl.isComboMode &&
+                                        ctrl.activeZikrKey == z.key,
+                                    isFavorite: ctrl.isFavoriteZikr(z.key),
+                                    onToggleFavorite: () =>
+                                        ctrl.toggleFavoriteZikr(z.key),
+                                    onTap: () {
+                                      ctrl.selectZikr(z.key);
+                                      Navigator.of(context).pop();
+                                    },
+                                  ),
+                            ],
                     ),
                   ),
                 ],
@@ -326,6 +436,46 @@ class _ZikrPickerSheetState extends State<_ZikrPickerSheet> {
           },
         );
       },
+    );
+  }
+}
+
+class _PickerFilterTab extends StatelessWidget {
+  const _PickerFilterTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? colors.accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? colors.accentText : colors.textMuted,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -441,12 +591,16 @@ class _PickerZikrTile extends StatelessWidget {
     required this.zikr,
     required this.targetText,
     required this.isSelected,
+    required this.isFavorite,
+    required this.onToggleFavorite,
     required this.onTap,
   });
 
   final ZikrItem zikr;
   final String targetText;
   final bool isSelected;
+  final bool isFavorite;
+  final VoidCallback onToggleFavorite;
   final VoidCallback onTap;
 
   @override
@@ -461,7 +615,7 @@ class _PickerZikrTile extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(14),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
             child: Row(
               children: [
                 Expanded(
@@ -493,7 +647,7 @@ class _PickerZikrTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 9,
@@ -512,6 +666,24 @@ class _PickerZikrTile extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: isSelected ? colors.accentText : colors.textMuted,
                     ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: isFavorite
+                      ? 'Favourite থেকে সরান'
+                      : 'Favourite পিন করুন',
+                  onPressed: onToggleFavorite,
+                  constraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 34,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                    size: 20,
+                    color: isSelected
+                        ? colors.accentText
+                        : (isFavorite ? colors.text : colors.textSubtle),
                   ),
                 ),
               ],
@@ -652,6 +824,22 @@ class _ArrangeZikrSheet extends StatelessWidget {
                                       ),
                                     ),
                                   ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: controller.isFavoriteZikr(z.key)
+                                    ? 'Favourite থেকে সরান'
+                                    : 'Favourite পিন করুন',
+                                onPressed: () =>
+                                    controller.toggleFavoriteZikr(z.key),
+                                icon: Icon(
+                                  controller.isFavoriteZikr(z.key)
+                                      ? Icons.star_rounded
+                                      : Icons.star_outline_rounded,
+                                  size: 19,
+                                  color: controller.isFavoriteZikr(z.key)
+                                      ? colors.text
+                                      : colors.textSubtle,
                                 ),
                               ),
                               if (!z.isBuiltin)

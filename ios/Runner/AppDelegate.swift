@@ -8,7 +8,9 @@ import flutter_local_notifications
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private let volumeChannelName = "com.example.zikr/volume_counter"
+  private let exportChannelName = "com.example.zikr/report_export"
   private var volumeChannel: FlutterMethodChannel?
+  private var exportChannel: FlutterMethodChannel?
   private var volumeCountingActive = false
   private var countOnVolumeDown = false
   private var volumeObservation: NSKeyValueObservation?
@@ -50,6 +52,15 @@ import flutter_local_notifications
         }
       }
       self.volumeChannel = channel
+
+      let exportCh = FlutterMethodChannel(
+        name: exportChannelName,
+        binaryMessenger: controller.binaryMessenger
+      )
+      exportCh.setMethodCallHandler { [weak self] call, result in
+        self?.handleExportCall(call: call, result: result)
+      }
+      self.exportChannel = exportCh
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
@@ -129,6 +140,89 @@ import flutter_local_notifications
     volumeView.alpha = 0.01
     hostView.addSubview(volumeView)
     hiddenVolumeView = volumeView
+  }
+
+  private func handleExportCall(call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "shareFile":
+      guard let rawFilename = args["filename"] as? String,
+            let typedBytes = args["bytes"] as? FlutterStandardTypedData else {
+        result(FlutterError(code: "INVALID_ARGS", message: "Missing filename or bytes", details: nil))
+        return
+      }
+      let safeName = URL(fileURLWithPath: rawFilename).lastPathComponent
+      let exportDir = FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
+      do {
+        try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
+        let targetUrl = exportDir.appendingPathComponent(safeName)
+        try typedBytes.data.write(to: targetUrl, options: .atomic)
+        var items: [Any] = [targetUrl]
+        if let text = args["text"] as? String, !text.isEmpty {
+          items.append(text)
+        }
+        DispatchQueue.main.async { [weak self] in
+          self?.presentShareSheet(items: items, result: result)
+        }
+      } catch {
+        result(FlutterError(code: "SHARE_ERROR", message: error.localizedDescription, details: nil))
+      }
+
+    case "saveFile":
+      guard let rawFilename = args["filename"] as? String,
+            let typedBytes = args["bytes"] as? FlutterStandardTypedData else {
+        result(FlutterError(code: "INVALID_ARGS", message: "Missing filename or bytes", details: nil))
+        return
+      }
+      let safeName = URL(fileURLWithPath: rawFilename).lastPathComponent
+      guard let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+        result(FlutterError(code: "SAVE_ERROR", message: "Documents directory unavailable", details: nil))
+        return
+      }
+      let targetUrl = docsDir.appendingPathComponent(safeName)
+      do {
+        try typedBytes.data.write(to: targetUrl, options: .atomic)
+        result(targetUrl.path)
+      } catch {
+        result(FlutterError(code: "SAVE_ERROR", message: error.localizedDescription, details: nil))
+      }
+
+    case "shareText":
+      guard let text = args["text"] as? String, !text.isEmpty else {
+        result(FlutterError(code: "INVALID_ARGS", message: "Missing text", details: nil))
+        return
+      }
+      DispatchQueue.main.async { [weak self] in
+        self?.presentShareSheet(items: [text], result: result)
+      }
+
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func presentShareSheet(items: [Any], result: @escaping FlutterResult) {
+    guard var topVC = window?.rootViewController else {
+      result(false)
+      return
+    }
+    while let presented = topVC.presentedViewController {
+      topVC = presented
+    }
+    let activityVC = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    if let popover = activityVC.popoverPresentationController {
+      popover.sourceView = topVC.view
+      popover.sourceRect = CGRect(
+        x: topVC.view.bounds.midX,
+        y: topVC.view.bounds.midY,
+        width: 1,
+        height: 1
+      )
+      popover.permittedArrowDirections = []
+    }
+    topVC.present(activityVC, animated: true) {
+      result(true)
+    }
   }
 
   private func setSystemSliderVolume(_ target: Float) {

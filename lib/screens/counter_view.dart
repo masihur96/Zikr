@@ -85,6 +85,7 @@ class _CounterViewState extends State<CounterView>
     final combo = ctrl.activeCombo;
     final count = ctrl.currentCount;
     final target = ctrl.currentTarget;
+    final favorites = ctrl.favoriteZikrs;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
@@ -94,6 +95,13 @@ class _CounterViewState extends State<CounterView>
             controller: ctrl,
             onOpenPicker: () => showZikrPickerSheet(context, ctrl),
           ),
+          if (favorites.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _FavouriteQuickStrip(
+              controller: ctrl,
+              favorites: favorites,
+            ),
+          ],
           const SizedBox(height: 12),
 
           // Summary Stat Strip
@@ -505,5 +513,69 @@ class _QuickPillButton extends StatelessWidget {
       return Tooltip(message: tooltip!, child: button);
     }
     return button;
+  }
+}
+
+class _FavouriteQuickStrip extends StatelessWidget {
+  const _FavouriteQuickStrip({
+    required this.controller,
+    required this.favorites,
+  });
+
+  final ZikrController controller;
+  final List<ZikrItem> favorites;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: favorites.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (context, index) {
+          final z = favorites[index];
+          final selected =
+              !controller.isComboMode && controller.activeZikrKey == z.key;
+          return Material(
+            color: selected ? colors.accent : colors.surface,
+            borderRadius: BorderRadius.circular(999),
+            child: InkWell(
+              onTap: () => controller.selectZikr(z.key),
+              borderRadius: BorderRadius.circular(999),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 11),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.star_rounded,
+                      size: 14,
+                      color: selected ? colors.accentText : colors.textMuted,
+                    ),
+                    const SizedBox(width: 5),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 170),
+                      child: Text(
+                        z.titleBn,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color:
+                              selected ? colors.accentText : colors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 }

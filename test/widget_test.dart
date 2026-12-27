@@ -10,10 +10,13 @@ import 'package:zikr/data/default_zikrs.dart';
 import 'package:zikr/data/zikr_hive_store.dart';
 import 'package:zikr/main.dart';
 import 'package:zikr/models/zikr_models.dart';
+import 'package:zikr/services/report_export_service.dart';
 import 'package:zikr/services/volume_button_service.dart';
 import 'package:zikr/services/zikr_alarm_service.dart';
 import 'package:zikr/state/zikr_controller.dart';
 import 'package:zikr/utils/formatters.dart';
+import 'package:zikr/widgets/monthly_heatmap_card.dart';
+import 'package:zikr/widgets/report_export_sheets.dart';
 import 'package:zikr/widgets/tap_circle_counter.dart';
 import 'package:zikr/widgets/tasbih_bead_lane.dart';
 import 'package:zikr/widgets/vibration_toggle_button.dart';
@@ -112,6 +115,50 @@ class _FakeAlarmScheduler implements ZikrAlarmScheduler {
   Future<void> dispose() => _controller.close();
 }
 
+class _FakeReportExporter implements ReportExporter {
+  final List<({String filename, String mimeType, Uint8List bytes, String? subject, String? text})>
+      sharedFiles = [];
+  final List<({String filename, String mimeType, Uint8List bytes})> savedFiles = [];
+  final List<({String text, String? subject})> sharedTexts = [];
+
+  @override
+  Future<ReportExportResult> shareFile({
+    required String filename,
+    required String mimeType,
+    required Uint8List bytes,
+    String? subject,
+    String? text,
+  }) async {
+    sharedFiles.add((
+      filename: filename,
+      mimeType: mimeType,
+      bytes: bytes,
+      subject: subject,
+      text: text,
+    ));
+    return const ReportExportResult(success: true, sharedViaSheet: true);
+  }
+
+  @override
+  Future<ReportExportResult> saveFile({
+    required String filename,
+    required String mimeType,
+    required Uint8List bytes,
+  }) async {
+    savedFiles.add((filename: filename, mimeType: mimeType, bytes: bytes));
+    return ReportExportResult(success: true, savedPath: '/tmp/$filename');
+  }
+
+  @override
+  Future<bool> shareText({
+    required String text,
+    String? subject,
+  }) async {
+    sharedTexts.add((text: text, subject: subject));
+    return true;
+  }
+}
+
 Future<(ZikrHiveStore, Directory)> _openTempStore() async {
   final dir = await Directory.systemTemp.createTemp('zikr_hive_test_');
   Hive.init(dir.path);
@@ -123,6 +170,7 @@ Future<ZikrController> _createController({
   DateTime? now,
   void Function(ZikrVibrationKind kind)? onVibrate,
   ZikrAlarmScheduler? alarmScheduler,
+  ReportExporter? reportExporter,
 }) async {
   final (store, dir) = await _openTempStore();
   addTearDown(() async {
@@ -137,6 +185,7 @@ Future<ZikrController> _createController({
     enablePlatformPlugins: false,
     onVibrate: onVibrate,
     alarmScheduler: alarmScheduler,
+    reportExporter: reportExporter,
   );
   await controller.init();
   return controller;
@@ -1135,6 +1184,385 @@ void main() {
       await tester.pumpAndSettle();
       expect(ctrl.volumeButtonCounting, isFalse);
       expect(find.text('ভলিউম বাটনে গণনা (Eyes-Free)'), findsOneWidget);
+    });
+
+    test('favourite zikrs pin, unpin, clean up on hide/delete, and persist in Hive',
+        () async {
+      final (store, dir) = await _openTempStore();
+      addTearDown(() async {
+        await store.close();
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      });
+
+      final ctrl = ZikrController(
+        store: store,
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+      );
+      await ctrl.init();
+
+      expect(ctrl.favoriteZikrs, isEmpty);
+      expect(ctrl.isCurrentZikrFavorite, isFalse);
+
+      // Pin active zikr (subhanallah) and a second zikr (astaghfirullah)
+      await ctrl.toggleFavoriteZikr('subhanallah');
+      expect(ctrl.isCurrentZikrFavorite, isTrue);
+      await ctrl.toggleFavoriteZikr('astaghfirullah');
+      expect(
+        ctrl.favoriteZikrs.map((z) => z.key),
+        ['astaghfirullah', 'subhanallah'],
+      );
+
+      // Add and pin custom zikr, then reopen Hive and verify order persisted
+      await ctrl.addCustomZikr(titleBn: 'আমার বিশেষ জিকির');
+      final customKey = ctrl.customZikrs.first.key;
+      await ctrl.toggleFavoriteZikr(customKey);
+
+      await store.close();
+      Hive.init(dir.path);
+      final reopenedStore = await ZikrHiveStore.openBoxes();
+      addTearDown(reopenedStore.close);
+
+      final reloaded = ZikrController(
+        store: reopenedStore,
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+      );
+      await reloaded.init();
+
+      expect(
+        reloaded.favoriteZikrs.map((z) => z.key),
+        [customKey, 'astaghfirullah', 'subhanallah'],
+      );
+
+      // Hiding built-in or deleting custom removes from favorites cleanly
+      await reloaded.hideBuiltinZikr('astaghfirullah');
+      await reloaded.deleteCustomZikr(customKey);
+      expect(reloaded.favoriteZikrs.map((z) => z.key), ['subhanallah']);
+
+      // Unpin and verify empty
+      await reloaded.toggleFavoriteZikr('subhanallah');
+      expect(reloaded.favoriteZikrs, isEmpty);
+    });
+
+    testWidgets('favourite zikrs can be pinned from card/picker and viewed separately',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 26, 10, 0),
+        enablePlatformPlugins: false,
+      );
+      await ctrl.continueAsGuest();
+
+      await tester.pumpWidget(ZikrApp(controller: ctrl));
+      await tester.pumpAndSettle();
+
+      // Pin active Zikr directly from ZikrCard star button
+      await tester.tap(find.byTooltip('Favourite পিন করুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.isCurrentZikrFavorite, isTrue);
+      // Quick-switch favourite strip appears
+      expect(find.byIcon(Icons.star_rounded), findsNWidgets(2));
+
+      // Open Zikr Picker -> see Pinned section + pin second zikr (আলহামদুলিল্লাহ)
+      await tester.tap(find.text('সুবহানাল্লাহ').first);
+      await tester.pumpAndSettle();
+      expect(find.text('পছন্দের জিকির (Pinned)'), findsOneWidget);
+      expect(find.text('Favourite (১)'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Favourite পিন করুন').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Favourite (২)'), findsOneWidget);
+
+      // Switch to separate Favourite tab -> shows only pinned items
+      await tester.tap(find.text('Favourite (২)'));
+      await tester.pumpAndSettle();
+      expect(find.text('জিকির সেট (পরপর পড়া)'), findsNothing);
+      expect(find.text('সবার জন্য সাধারণ জিকির'), findsNothing);
+      final sheetFinder = find.byType(BottomSheet);
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('সুবহানাল্লাহ')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('আলহামদুলিল্লাহ')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sheetFinder, matching: find.text('আল্লাহু আকবার')),
+        findsNothing,
+      );
+
+      // Select আলহামদুলিল্লাহ from Favourite tab -> switches active Zikr
+      await tester.tap(
+        find.descendant(of: sheetFinder, matching: find.text('আলহামদুলিল্লাহ')),
+      );
+      await tester.pumpAndSettle();
+      expect(ctrl.activeZikrKey, 'alhamdulillah');
+
+      // Use quick strip chip on Counter screen to switch back to সুবহানাল্লাহ in 1 tap
+      await tester.tap(find.text('সুবহানাল্লাহ').last);
+      await tester.pumpAndSettle();
+      expect(ctrl.activeZikrKey, 'subhanallah');
+    });
+
+    test('monthly formatters, calendar calculations, CSV export, and summary text work',
+        () async {
+      expect(ZikrFormatters.daysInMonth(2024, DateTime.february), 29);
+      expect(ZikrFormatters.daysInMonth(2026, DateTime.december), 31);
+      expect(
+        ZikrFormatters.formatMonthYear(DateTime(2026, 12, 1), true),
+        'ডিসেম্বর ২০২৬',
+      );
+      expect(
+        ZikrFormatters.saturdayFirstColumnIndex(DateTime.saturday),
+        0,
+      );
+      expect(
+        ZikrFormatters.saturdayFirstColumnIndex(DateTime.friday),
+        6,
+      );
+      expect(ZikrFormatters.formatCompactCount(1250, true), '১.৩k');
+      expect(ZikrFormatters.escapeCsvField('সুবহানাল্লাহ, (১)'), '"সুবহানাল্লাহ, (১)"');
+      expect(ZikrFormatters.escapeCsvField('Say "Alhamdulillah"'), '"Say ""Alhamdulillah"""');
+
+      final exporter = _FakeReportExporter();
+      final ctrl = await _createController(
+        now: DateTime(2026, 12, 27, 9, 0),
+        reportExporter: exporter,
+      );
+
+      // Seed November & December logs + custom Zikr with comma in title for CSV escaping
+      await ctrl.addCustomZikr(titleBn: 'যিকির, ১', defaultTarget: 33);
+      final customKey = ctrl.customZikrs.first.key;
+      await ctrl.addPastDayEntry(
+        date: DateTime(2026, 11, 15),
+        zikrKey: 'alhamdulillah',
+        count: 500,
+      );
+      await ctrl.addPastDayEntry(
+        date: DateTime(2026, 12, 10),
+        zikrKey: customKey,
+        count: 120,
+      );
+      await ctrl.applyDelta(144); // Dec 27
+
+      expect(ctrl.isViewingCurrentReportMonth, isTrue);
+      expect(ctrl.canGoToNextReportMonth, isFalse);
+      expect(ctrl.rangeTotal(ReportRange.thisMonth), 264);
+      expect(ctrl.monthActiveDaysCount(ctrl.effectiveReportMonth), 2);
+      expect(ctrl.monthBestDay(ctrl.effectiveReportMonth).count, 144);
+      // 27 elapsed days in Dec 2026
+      expect(ctrl.monthElapsedDays(ctrl.effectiveReportMonth), 27);
+      expect(ctrl.monthDailyAverage(ctrl.effectiveReportMonth), closeTo(264 / 27, 0.01));
+      expect(ctrl.loggedDatesForRange(ReportRange.thisMonth).length, 2);
+
+      // Shift to November 2026 -> cannot shift past Dec 2026
+      ctrl.shiftReportMonth(-1);
+      expect(ctrl.isViewingCurrentReportMonth, isFalse);
+      expect(ctrl.canGoToNextReportMonth, isTrue);
+      expect(ctrl.rangeTotal(ReportRange.thisMonth), 500);
+      ctrl.shiftReportMonth(5);
+      expect(ctrl.isViewingCurrentReportMonth, isTrue);
+
+      // CSV export checks chronological rows + proper quoting
+      final monthCsv = ctrl.buildCsvExport(range: ReportRange.thisMonth);
+      expect(monthCsv, startsWith('Date,Weekday,Zikr,Count\n'));
+      expect(monthCsv, contains('2026-12-10,বৃহঃ,"যিকির, ১",120'));
+      expect(monthCsv, contains('2026-12-27,রবি,সুবহানাল্লাহ,144'));
+      expect(monthCsv, isNot(contains('2026-11-15')));
+
+      final allCsv = ctrl.buildCsvExport(range: ReportRange.allTime);
+      expect(allCsv, contains('2026-11-15,রবি,আলহামদুলিল্লাহ,500'));
+
+      // Share & Save CSV trigger exporter with UTF-8 BOM
+      final shareRes = await ctrl.shareCsvExport(range: ReportRange.thisMonth);
+      expect(shareRes.success, isTrue);
+      expect(exporter.sharedFiles.length, 1);
+      expect(exporter.sharedFiles.first.filename, 'zikr_report_2026-12.csv');
+      expect(exporter.sharedFiles.first.bytes.take(3), [0xEF, 0xBB, 0xBF]);
+
+      final saveRes = await ctrl.saveCsvExport(range: ReportRange.allTime);
+      expect(saveRes.success, isTrue);
+      expect(exporter.savedFiles.length, 1);
+
+      final summary = ctrl.buildSummaryShareText(ReportRange.thisMonth);
+      expect(summary, contains('ডিসেম্বর ২০২৬'));
+      expect(summary, contains('২৬৪ বার'));
+      expect(summary, contains('মাসে সক্রিয় দিন: ২/৩১ দিন'));
+    });
+
+    testWidgets(
+        'monthly report tab renders heatmap calendar, edit/delete, CSV export sheet, and summary card',
+        (tester) async {
+      tester.view.physicalSize = const Size(430, 920);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final exporter = _FakeReportExporter();
+      final ctrl = ZikrController(
+        clock: () => DateTime(2026, 12, 27, 9, 0),
+        enablePlatformPlugins: false,
+        reportExporter: exporter,
+      );
+      await ctrl.continueAsGuest();
+      await ctrl.addPastDayEntry(
+        date: DateTime(2026, 11, 12),
+        zikrKey: 'alhamdulillah',
+        count: 500,
+      );
+      await ctrl.addPastDayEntry(
+        date: DateTime(2026, 12, 10),
+        zikrKey: 'subhanallah',
+        count: 120,
+      );
+      await ctrl.applyDelta(144); // Dec 27
+
+      await tester.pumpWidget(ZikrApp(controller: ctrl));
+      await tester.pumpAndSettle();
+
+      // Open Reports tab and switch to 'এই মাস'
+      await tester.tap(find.text('হিসাব'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('এই মাস').first);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MonthlyHeatmapCard), findsOneWidget);
+      expect(find.text('মাসিক ক্যালেন্ডার হিটম্যাপ'), findsOneWidget);
+      expect(find.text('ডিসেম্বর ২০২৬'), findsOneWidget);
+      expect(find.text('২৬৪ বার'), findsOneWidget);
+      expect(find.text('সক্রিয়: ২/৩১ দিন'), findsOneWidget);
+      expect(find.text('সক্রিয় ২ দিন · সেরা ১৪৪'), findsOneWidget);
+
+      // Both Dec 10 (120) and Dec 27 (144) daily counts appear inside the heatmap
+      expect(find.text('১২০'), findsOneWidget);
+      expect(find.text('১৪৪'), findsWidgets);
+
+      // Tap Dec 10 cell -> inline Selected Day panel updates & opens Edit Sheet
+      await tester.ensureVisible(find.text('১২০'));
+      await tester.tap(find.text('১২০'));
+      await tester.pumpAndSettle();
+      expect(find.text('১০ ডিসেম্বর ২০২৬ · বৃহঃ'), findsOneWidget);
+      expect(find.text('মোট: ১২০ বার · ১টি জিকির'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('এডিট').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('এডিট').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('১০/১২/২০২৬ · বৃহঃ'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byIcon(Icons.edit_outlined).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '200');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('সেভ করুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.dayTotal(DateTime(2026, 12, 10)), 200);
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+
+      // Tap empty past day (Dec 5) -> panel offers '+ যোগ করুন'
+      final dec5Finder = find.descendant(
+        of: find.byType(MonthlyHeatmapCard),
+        matching: find.text('৫'),
+      );
+      await tester.ensureVisible(dec5Finder);
+      await tester.tap(dec5Finder);
+      await tester.pumpAndSettle();
+      expect(find.text('এই তারিখে কোনো জিকিরের হিসাব নেই'), findsOneWidget);
+      expect(find.text('যোগ করুন'), findsOneWidget);
+
+      // Delete Dec 10 directly from Selected Day panel after selecting it again
+      final cell200 = find.descendant(
+        of: find.byType(MonthlyHeatmapCard),
+        matching: find.text('২০০'),
+      );
+      await tester.ensureVisible(cell200);
+      await tester.tap(cell200);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('নির্বাচিত দিনের হিসাব মুছুন'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('নির্বাচিত দিনের হিসাব মুছুন'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('হ্যাঁ, মুছুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.dayTotal(DateTime(2026, 12, 10)), 0);
+
+      // Navigate to previous month (Nov 2026) and return to current month
+      await tester.ensureVisible(find.byTooltip('আগের মাস'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('আগের মাস'));
+      await tester.pumpAndSettle();
+      expect(find.text('নভেম্বর ২০২৬'), findsOneWidget);
+      expect(find.text('৫০০ বার'), findsOneWidget);
+      await tester.tap(find.text('এই মাসে ফিরে যান'));
+      await tester.pumpAndSettle();
+      expect(find.text('ডিসেম্বর ২০২৬'), findsOneWidget);
+
+      // Open CSV Export sheet -> switch to All Time -> share CSV
+      await tester.ensureVisible(find.text('CSV এক্সপোর্ট'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CSV এক্সপোর্ট'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Date,Weekday,Zikr,Count'), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('সব সময়'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CSV ফাইল শেয়ার করুন'));
+      await tester.pumpAndSettle();
+      expect(exporter.sharedFiles.length, 1);
+      expect(exporter.sharedFiles.first.mimeType, 'text/csv');
+      expect(
+        String.fromCharCodes(exporter.sharedFiles.first.bytes.skip(3)),
+        contains('2026-11-12'),
+      );
+
+      // Open Shareable Summary Card sheet -> toggle card theme -> share PNG + text
+      await tester.ensureVisible(find.text('সামারি কার্ড'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('সামারি কার্ড'));
+      await tester.pumpAndSettle();
+      expect(find.text('শেয়ারযোগ্য সামারি কার্ড'), findsOneWidget);
+      expect(find.byType(ZikrSummaryCard), findsOneWidget);
+      expect(find.text('মাসিক অ্যাক্টিভিটি হিটম্যাপ'), findsOneWidget);
+
+      await tester.tap(find.text('গাঢ় কার্ড'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('টেক্সট শেয়ার'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('টেক্সট শেয়ার'));
+      await tester.pumpAndSettle();
+      expect(exporter.sharedTexts.length, 1);
+      expect(exporter.sharedTexts.first.text, contains('ডিসেম্বর ২০২৬'));
+
+      // Also test PNG capture & share via fake exporter
+      await tester.ensureVisible(find.text('সামারি কার্ড'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('সামারি কার্ড'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('কার্ড ছবি হিসেবে শেয়ার করুন'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('কার্ড ছবি হিসেবে শেয়ার করুন'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
+      );
+      await tester.pumpAndSettle();
+      expect(exporter.sharedFiles.any((f) => f.mimeType == 'image/png'), isTrue);
     });
   });
 }

@@ -6,6 +6,8 @@ import '../models/zikr_models.dart';
 import '../state/zikr_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/monthly_heatmap_card.dart';
+import '../widgets/report_export_sheets.dart';
 import '../widgets/sheets_and_dialogs.dart';
 
 /// Reports & Analytics view (`হিসাব ও রিপোর্ট`) matching kaziazim.com/zikr.
@@ -71,9 +73,31 @@ class ReportsView extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 10),
+
+          // Quick Export & Share Actions (CSV Export + Shareable Summary Card)
+          Row(
+            children: [
+              Expanded(
+                child: _ReportActionPill(
+                  icon: Icons.download_rounded,
+                  label: 'CSV এক্সপোর্ট',
+                  onTap: () => showCsvExportSheet(context, ctrl),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ReportActionPill(
+                  icon: Icons.share_outlined,
+                  label: 'সামারি কার্ড',
+                  onTap: () => showSummaryCardSheet(context, ctrl),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
 
-          // 4 Range Tabs
+          // 5 Range Tabs
           Container(
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
@@ -96,6 +120,11 @@ class ReportsView extends StatelessWidget {
                   label: 'গত সপ্তাহ',
                   selected: range == ReportRange.lastWeek,
                   onTap: () => ctrl.setReportRange(ReportRange.lastWeek),
+                ),
+                _RangeTab(
+                  label: 'এই মাস',
+                  selected: range == ReportRange.thisMonth,
+                  onTap: () => ctrl.setReportRange(ReportRange.thisMonth),
                 ),
                 _RangeTab(
                   label: 'সব সময়',
@@ -148,7 +177,9 @@ class ReportsView extends StatelessWidget {
                 ),
                 Expanded(
                   child: Text(
-                    'সেরা দিন: ${ctrl.fmtInt(ctrl.bestDayTotal)}',
+                    range == ReportRange.thisMonth
+                        ? 'সক্রিয়: ${ctrl.fmtInt(ctrl.monthActiveDaysCount(ctrl.effectiveReportMonth))}/${ctrl.fmtInt(ZikrFormatters.daysInMonth(ctrl.effectiveReportMonth.year, ctrl.effectiveReportMonth.month))} দিন'
+                        : 'সেরা দিন: ${ctrl.fmtInt(ctrl.bestDayTotal)}',
                     textAlign: TextAlign.end,
                     style: TextStyle(
                       fontSize: 13,
@@ -162,10 +193,11 @@ class ReportsView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Chart Card matching the selected report range:
+          // Chart / Calendar Card matching the selected report range:
           // - এই সপ্তাহ / গত সপ্তাহ -> 7-day Sat–Fri bar chart
+          // - এই মাস -> Monthly Activity Calendar Heatmap
           // - সব সময় -> 4-week trend bar chart
-          // - আজকে -> omitted (single day has no weekly comparison)
+          // - আজকে -> omitted (single day has no multi-day comparison)
           if (range == ReportRange.thisWeek || range == ReportRange.lastWeek) ...[
             _WeeklyBarChartCard(
               controller: ctrl,
@@ -175,6 +207,9 @@ class ReportsView extends StatelessWidget {
               weekRangeLabel: weekRangeLabel,
               bars: weekBars,
             ),
+            const SizedBox(height: 12),
+          ] else if (range == ReportRange.thisMonth) ...[
+            MonthlyHeatmapCard(controller: ctrl),
             const SizedBox(height: 12),
           ] else if (range == ReportRange.allTime) ...[
             _AllTimeWeeksChartCard(
@@ -220,21 +255,70 @@ class _RangeTab extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? colors.accent : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
           ),
           alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              color: selected ? colors.accentText : colors.textMuted,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? colors.accentText : colors.textMuted,
+              ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReportActionPill extends StatelessWidget {
+  const _ReportActionPill({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.zikrColors;
+    return Material(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: colors.text),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.text,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

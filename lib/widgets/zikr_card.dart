@@ -31,42 +31,81 @@ class ZikrCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          // Selector Pill
-          Material(
-            color: colors.surfaceAlt,
-            borderRadius: BorderRadius.circular(999),
-            child: InkWell(
-              onTap: onOpenPicker,
-              borderRadius: BorderRadius.circular(999),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        combo != null
-                            ? 'সেট: ${combo.titleBn}'
-                            : zikr.titleBn,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: colors.text,
+          // Selector Pill + Favourite Pin Toggle
+          Row(
+            children: [
+              Expanded(
+                child: Material(
+                  color: colors.surfaceAlt,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    onTap: onOpenPicker,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              combo != null
+                                  ? 'সেট: ${combo.titleBn}'
+                                  : zikr.titleBn,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: colors.text,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 20,
+                            color: colors.textMuted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (combo == null) ...[
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: controller.isCurrentZikrFavorite
+                      ? 'Favourite থেকে সরান'
+                      : 'Favourite পিন করুন',
+                  child: Material(
+                    color: controller.isCurrentZikrFavorite
+                        ? colors.accent
+                        : colors.surfaceAlt,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      onTap: () => controller.toggleFavoriteZikr(zikr.key),
+                      customBorder: const CircleBorder(),
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: Icon(
+                          controller.isCurrentZikrFavorite
+                              ? Icons.star_rounded
+                              : Icons.star_outline_rounded,
+                          size: 20,
+                          color: controller.isCurrentZikrFavorite
+                              ? colors.accentText
+                              : colors.textMuted,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 20,
-                      color: colors.textMuted,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              ],
+            ],
           ),
 
           // Combo step pills (only in Zikr Set mode)

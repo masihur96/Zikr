@@ -18,6 +18,7 @@ class ZikrStoredState {
     required this.customZikrs,
     required this.zikrOrder,
     required this.hiddenBuiltinKeys,
+    required this.favoriteZikrKeys,
     required this.customCombos,
     required this.activeZikrKey,
     required this.activeComboKey,
@@ -44,6 +45,7 @@ class ZikrStoredState {
   final List<ZikrItem> customZikrs;
   final List<String> zikrOrder;
   final Set<String> hiddenBuiltinKeys;
+  final List<String> favoriteZikrKeys;
   final List<ZikrCombo> customCombos;
   final String? activeZikrKey;
   final String? activeComboKey;
@@ -87,6 +89,7 @@ class ZikrHiveStore {
   static const String _kCustomZikrs = 'custom_zikrs';
   static const String _kZikrOrder = 'zikr_order';
   static const String _kHiddenBuiltinKeys = 'hidden_builtin_keys';
+  static const String _kFavoriteZikrKeys = 'favorite_zikr_keys';
   static const String _kCustomCombos = 'custom_combos';
   static const String _kActiveZikrKey = 'active_zikr_key';
   static const String _kActiveComboKey = 'active_combo_key';
@@ -173,6 +176,7 @@ class ZikrHiveStore {
     final zikrOrder = _toStringList(settingsBox.get(_kZikrOrder));
     final hiddenBuiltinKeys =
         _toStringList(settingsBox.get(_kHiddenBuiltinKeys)).toSet();
+    final favoriteZikrKeys = _toStringList(settingsBox.get(_kFavoriteZikrKeys));
 
     final customCombos = <ZikrCombo>[];
     final rawCustomCombos = settingsBox.get(_kCustomCombos);
@@ -262,6 +266,7 @@ class ZikrHiveStore {
       customZikrs: customZikrs,
       zikrOrder: zikrOrder,
       hiddenBuiltinKeys: hiddenBuiltinKeys,
+      favoriteZikrKeys: favoriteZikrKeys,
       customCombos: customCombos,
       activeZikrKey: settingsBox.get(_kActiveZikrKey) as String?,
       activeComboKey: settingsBox.get(_kActiveComboKey) as String?,
@@ -291,6 +296,7 @@ class ZikrHiveStore {
     required List<ZikrItem> customZikrs,
     required List<String> zikrOrder,
     required Set<String> hiddenBuiltinKeys,
+    required List<String> favoriteZikrKeys,
     required List<ZikrCombo> customCombos,
     required String activeZikrKey,
     required String? activeComboKey,
@@ -313,6 +319,7 @@ class ZikrHiveStore {
       _kCustomZikrs: customZikrs.map((z) => z.toJson()).toList(),
       _kZikrOrder: List<String>.from(zikrOrder),
       _kHiddenBuiltinKeys: hiddenBuiltinKeys.toList(),
+      _kFavoriteZikrKeys: List<String>.from(favoriteZikrKeys),
       _kCustomCombos: customCombos.map((c) => c.toJson()).toList(),
       _kActiveZikrKey: activeZikrKey,
       _kActiveComboKey: activeComboKey,

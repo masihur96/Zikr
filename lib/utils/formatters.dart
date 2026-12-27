@@ -105,6 +105,78 @@ class ZikrFormatters {
     return List<DateTime>.generate(7, (i) => start.add(Duration(days: i)));
   }
 
+  /// Returns Saturday-first weekday column index (`0` = Saturday .. `6` = Friday).
+  static int saturdayFirstColumnIndex(int dartWeekday) =>
+      (dartWeekday + 1) % 7;
+
+  /// Returns total calendar days in [year]/[month].
+  static int daysInMonth(int year, int month) =>
+      DateTime(year, month + 1, 0).day;
+
+  /// Returns every calendar date (`1..daysInMonth`) in [anchor]'s month.
+  static List<DateTime> monthDates(DateTime anchor) {
+    final totalDays = daysInMonth(anchor.year, anchor.month);
+    return List<DateTime>.generate(
+      totalDays,
+      (i) => DateTime(anchor.year, anchor.month, i + 1),
+    );
+  }
+
+  /// Formats [date] in Bengali month name + localized year (e.g. `ডিসেম্বর ২০২৬`).
+  static String formatMonthYear(DateTime date, bool useBengali) {
+    return '${monthNameBn(date.month)} ${localizeDigits(date.year.toString(), useBengali)}';
+  }
+
+  /// Formats a compact integer for tight heatmap cells (e.g. `১৪৪`, `১.২k`).
+  static String formatCompactCount(int value, bool useBengali) {
+    if (value < 1000) return formatInt(value, useBengali);
+    if (value < 100000) return '${formatAverage(value / 1000, useBengali)}k';
+    return '${formatInt(value ~/ 1000, useBengali)}k';
+  }
+
+  /// Formats an RFC-4180 CSV field, quoting and escaping double quotes when needed.
+  static String escapeCsvField(String value) {
+    if (value.contains(',') ||
+        value.contains('"') ||
+        value.contains('\n') ||
+        value.contains('\r')) {
+      return '"${value.replaceAll('"', '""')}"';
+    }
+    return value;
+  }
+
+  /// Returns Bengali month name for `1..12`.
+  static String monthNameBn(int month) {
+    switch (month) {
+      case DateTime.january:
+        return 'জানুয়ারি';
+      case DateTime.february:
+        return 'ফেব্রুয়ারি';
+      case DateTime.march:
+        return 'মার্চ';
+      case DateTime.april:
+        return 'এপ্রিল';
+      case DateTime.may:
+        return 'মে';
+      case DateTime.june:
+        return 'জুন';
+      case DateTime.july:
+        return 'জুলাই';
+      case DateTime.august:
+        return 'আগস্ট';
+      case DateTime.september:
+        return 'সেপ্টেম্বর';
+      case DateTime.october:
+        return 'অক্টোবর';
+      case DateTime.november:
+        return 'নভেম্বর';
+      case DateTime.december:
+        return 'ডিসেম্বর';
+      default:
+        return '';
+    }
+  }
+
   /// Formats `d/m` (e.g. `২৬/১২`).
   static String formatDayMonth(DateTime date, bool useBengali) {
     return localizeDigits('${date.day}/${date.month}', useBengali);

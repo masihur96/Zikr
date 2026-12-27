@@ -6,7 +6,7 @@ enum ThemePreference { light, dark }
 
 enum NumeralStyle { bengali, latin }
 
-enum ReportRange { today, thisWeek, lastWeek, allTime }
+enum ReportRange { today, thisWeek, lastWeek, thisMonth, allTime }
 
 /// Represents either a built-in or user-created Zikr item.
 class ZikrItem {

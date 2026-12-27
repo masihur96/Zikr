@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../data/default_zikrs.dart';
 import '../data/zikr_hive_store.dart';
 import '../models/zikr_models.dart';
+import '../services/report_export_service.dart';
 import '../services/volume_button_service.dart';
 import '../services/zikr_alarm_service.dart';
 import '../utils/formatters.dart';
@@ -49,6 +51,7 @@ class ZikrController extends ChangeNotifier {
     FutureOr<void> Function(ZikrVibrationKind kind)? onVibrate,
     ZikrAlarmScheduler? alarmScheduler,
     VolumeButtonListener? volumeListener,
+    ReportExporter? reportExporter,
   })  : _store = store,
         _clock = clock ?? DateTime.now,
         _enablePlatformPlugins = enablePlatformPlugins,
@@ -56,7 +59,8 @@ class ZikrController extends ChangeNotifier {
         _alarmScheduler = alarmScheduler ??
             (enablePlatformPlugins ? LocalZikrAlarmScheduler() : null),
         _volumeListener = volumeListener ??
-            (enablePlatformPlugins ? PlatformVolumeButtonListener() : null) {
+            (enablePlatformPlugins ? PlatformVolumeButtonListener() : null),
+        _reportExporter = reportExporter ?? PlatformReportExporter() {
     _initVolumeListener();
   }
 
@@ -66,6 +70,7 @@ class ZikrController extends ChangeNotifier {
   final FutureOr<void> Function(ZikrVibrationKind kind)? _onVibrate;
   final ZikrAlarmScheduler? _alarmScheduler;
   final VolumeButtonListener? _volumeListener;
+  final ReportExporter _reportExporter;
   StreamSubscription<ZikrAlarmResponseEvent>? _alarmSub;
   StreamSubscription<VolumeButtonDirection>? _volumeSub;
   bool? _hasVibratorCache;
@@ -86,6 +91,7 @@ class ZikrController extends ChangeNotifier {
   bool focusModeOpen = false;
   int currentTabIndex = 0; // 0 = Counter, 1 = Reports
   ReportRange reportRange = ReportRange.thisWeek;
+  DateTime? _reportMonthAnchor;
   bool reportShowAllZikrs = false;
   bool _volumeRouteActive = true;
   bool _appForegroundActive = true;
@@ -98,6 +104,7 @@ class ZikrController extends ChangeNotifier {
   List<ZikrItem> customZikrs = [];
   List<String> zikrOrder = kBuiltinZikrs.map((z) => z.key).toList();
   Set<String> hiddenBuiltinKeys = {};
+  List<String> favoriteZikrKeys = [];
   List<ZikrCombo> customCombos = [];
   List<ZikrAlarm> alarms = List<ZikrAlarm>.from(kDefaultZikrAlarms);
 
@@ -227,6 +234,7 @@ class ZikrController extends ChangeNotifier {
       zikrOrder = List<String>.from(state.zikrOrder);
     }
     hiddenBuiltinKeys = Set<String>.from(state.hiddenBuiltinKeys);
+    favoriteZikrKeys = List<String>.from(state.favoriteZikrKeys);
     customCombos = List<ZikrCombo>.from(state.customCombos);
     alarms = state.hasStoredAlarms
         ? List<ZikrAlarm>.from(state.alarms)
@@ -268,6 +276,15 @@ class ZikrController extends ChangeNotifier {
     if (visible.isEmpty) {
       hiddenBuiltinKeys.clear();
     }
+
+    final seenFavs = <String>{};
+    favoriteZikrKeys = [
+      for (final key in favoriteZikrKeys)
+        if (allKeys.contains(key) &&
+            !hiddenBuiltinKeys.contains(key) &&
+            seenFavs.add(key))
+          key,
+    ];
 
     if (!allKeys.contains(activeZikrKey) ||
         hiddenBuiltinKeys.contains(activeZikrKey)) {
@@ -327,6 +344,7 @@ class ZikrController extends ChangeNotifier {
       customZikrs: customZikrs,
       zikrOrder: zikrOrder,
       hiddenBuiltinKeys: hiddenBuiltinKeys,
+      favoriteZikrKeys: favoriteZikrKeys,
       customCombos: customCombos,
       activeZikrKey: activeZikrKey,
       activeComboKey: activeComboKey,
@@ -392,6 +410,34 @@ class ZikrController extends ChangeNotifier {
       for (final key in zikrOrder)
         if (map.containsKey(key)) map[key]!,
     ];
+  }
+
+  bool isFavoriteZikr(String key) => favoriteZikrKeys.contains(key);
+
+  bool get isCurrentZikrFavorite =>
+      !isComboMode && isFavoriteZikr(activeZikrKey);
+
+  /// Pinned Favourite Zikrs in user's pin order (newest pinned first).
+  List<ZikrItem> get favoriteZikrs {
+    final map = allZikrsMap;
+    return [
+      for (final key in favoriteZikrKeys)
+        if (map.containsKey(key) && !hiddenBuiltinKeys.contains(key)) map[key]!,
+    ];
+  }
+
+  Future<void> toggleFavoriteZikr(String key) async {
+    if (!allZikrsMap.containsKey(key) || hiddenBuiltinKeys.contains(key)) {
+      return;
+    }
+    if (favoriteZikrKeys.contains(key)) {
+      favoriteZikrKeys.remove(key);
+      showToast('Favourite থেকে সরানো হয়েছে');
+    } else {
+      favoriteZikrKeys.insert(0, key);
+      showToast('Favourite হিসেবে পিন করা হয়েছে');
+    }
+    await _saveSettings();
   }
 
   List<ZikrCombo> get allCombos => [kDefaultFatemiCombo, ...customCombos];
@@ -517,6 +563,8 @@ class ZikrController extends ChangeNotifier {
         return thisWeekTotal;
       case ReportRange.lastWeek:
         return lastWeekTotal;
+      case ReportRange.thisMonth:
+        return monthTotal(effectiveReportMonth);
       case ReportRange.allTime:
         return allTimeTotal;
     }
@@ -530,12 +578,107 @@ class ZikrController extends ChangeNotifier {
         return thisWeekTotal / 7.0;
       case ReportRange.lastWeek:
         return lastWeekTotal / 7.0;
+      case ReportRange.thisMonth:
+        return monthDailyAverage(effectiveReportMonth);
       case ReportRange.allTime:
         final activeDays = dailyLogs.values
             .where((m) => m.values.fold(0, (a, b) => a + b) > 0)
             .length;
         return allTimeTotal / math.max(1, activeDays);
     }
+  }
+
+  DateTime get effectiveReportMonth {
+    final currentMonth = DateTime(now.year, now.month, 1);
+    final raw = _reportMonthAnchor;
+    if (raw == null) return currentMonth;
+    final normalized = DateTime(raw.year, raw.month, 1);
+    if (normalized.isAfter(currentMonth)) return currentMonth;
+    if (normalized.isBefore(DateTime(2020, 1, 1))) {
+      return DateTime(2020, 1, 1);
+    }
+    return normalized;
+  }
+
+  bool get isViewingCurrentReportMonth {
+    final m = effectiveReportMonth;
+    return m.year == now.year && m.month == now.month;
+  }
+
+  bool get canGoToNextReportMonth => !isViewingCurrentReportMonth;
+
+  bool get canGoToPrevReportMonth =>
+      effectiveReportMonth.isAfter(DateTime(2020, 1, 1));
+
+  void shiftReportMonth(int deltaMonths) {
+    final currentMonth = DateTime(now.year, now.month, 1);
+    final earliest = DateTime(2020, 1, 1);
+    final m = effectiveReportMonth;
+    var next = DateTime(m.year, m.month + deltaMonths, 1);
+    if (next.isAfter(currentMonth)) next = currentMonth;
+    if (next.isBefore(earliest)) next = earliest;
+    if (next.year == m.year && next.month == m.month) return;
+    _reportMonthAnchor = next;
+    notifyListeners();
+  }
+
+  void resetReportMonthToCurrent() {
+    _reportMonthAnchor = DateTime(now.year, now.month, 1);
+    notifyListeners();
+  }
+
+  int monthTotal(DateTime monthAnchor) {
+    var sum = 0;
+    for (final d in ZikrFormatters.monthDates(monthAnchor)) {
+      sum += dayTotal(d);
+    }
+    return sum;
+  }
+
+  int monthActiveDaysCount(DateTime monthAnchor) {
+    var count = 0;
+    for (final d in ZikrFormatters.monthDates(monthAnchor)) {
+      if (dayTotal(d) > 0) count++;
+    }
+    return count;
+  }
+
+  int monthElapsedDays(DateTime monthAnchor) {
+    final normalized = DateTime(monthAnchor.year, monthAnchor.month, 1);
+    final currentMonth = DateTime(now.year, now.month, 1);
+    if (normalized.year == currentMonth.year &&
+        normalized.month == currentMonth.month) {
+      return math.max(1, now.day);
+    }
+    if (normalized.isAfter(currentMonth)) return 1;
+    return math.max(
+      1,
+      ZikrFormatters.daysInMonth(normalized.year, normalized.month),
+    );
+  }
+
+  double monthDailyAverage(DateTime monthAnchor) {
+    return monthTotal(monthAnchor) / monthElapsedDays(monthAnchor);
+  }
+
+  ({DateTime? date, int count}) monthBestDay(DateTime monthAnchor) {
+    DateTime? bestDate;
+    var bestCount = 0;
+    for (final d in ZikrFormatters.monthDates(monthAnchor)) {
+      final total = dayTotal(d);
+      if (total > bestCount) {
+        bestCount = total;
+        bestDate = d;
+      }
+    }
+    return (date: bestDate, count: bestCount);
+  }
+
+  List<MapEntry<DateTime, int>> monthCalendarDays(DateTime monthAnchor) {
+    return [
+      for (final d in ZikrFormatters.monthDates(monthAnchor))
+        MapEntry(d, dayTotal(d)),
+    ];
   }
 
   int get currentStreakDays {
@@ -613,6 +756,11 @@ class ZikrController extends ChangeNotifier {
           accumulateDay(d);
         }
         break;
+      case ReportRange.thisMonth:
+        for (final d in ZikrFormatters.monthDates(effectiveReportMonth)) {
+          accumulateDay(d);
+        }
+        break;
       case ReportRange.allTime:
         for (final dayMap in dailyLogs.values) {
           for (final entry in dayMap.entries) {
@@ -672,6 +820,10 @@ class ZikrController extends ChangeNotifier {
         for (final d in ZikrFormatters.weekDates(
           now.subtract(const Duration(days: 7)),
         ).reversed) {
+          if (dayTotal(d) > 0) dates.add(d);
+        }
+      case ReportRange.thisMonth:
+        for (final d in ZikrFormatters.monthDates(effectiveReportMonth).reversed) {
           if (dayTotal(d) > 0) dates.add(d);
         }
       case ReportRange.allTime:
@@ -1218,6 +1370,208 @@ class ZikrController extends ChangeNotifier {
   void toggleReportShowAll() {
     reportShowAllZikrs = !reportShowAllZikrs;
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // CSV Export & Shareable Summary Card Helpers
+  // ---------------------------------------------------------------------------
+
+  String reportPeriodTitle(ReportRange range) {
+    switch (range) {
+      case ReportRange.today:
+        return 'আজকে (${ZikrFormatters.formatDayMonth(now, useBengaliDigits)})';
+      case ReportRange.thisWeek:
+        return 'এই সপ্তাহ (${ZikrFormatters.formatWeekRange(now, useBengaliDigits)})';
+      case ReportRange.lastWeek:
+        return 'গত সপ্তাহ (${ZikrFormatters.formatWeekRange(now.subtract(const Duration(days: 7)), useBengaliDigits)})';
+      case ReportRange.thisMonth:
+        return ZikrFormatters.formatMonthYear(
+          effectiveReportMonth,
+          useBengaliDigits,
+        );
+      case ReportRange.allTime:
+        return 'সব সময়';
+    }
+  }
+
+  ({int days, int entries, int total}) csvExportStats({
+    required ReportRange range,
+  }) {
+    final dates = loggedDatesForRange(range);
+    var entries = 0;
+    var total = 0;
+    for (final d in dates) {
+      final rows = breakdownForDate(d);
+      entries += rows.length;
+      for (final r in rows) {
+        total += r.count;
+      }
+    }
+    return (days: dates.length, entries: entries, total: total);
+  }
+
+  /// Builds an RFC-4180 CSV string for [range] sorted chronologically (`Date,Weekday,Zikr,Count`).
+  String buildCsvExport({required ReportRange range}) {
+    final buffer = StringBuffer('Date,Weekday,Zikr,Count\n');
+    final chronologicalDates = loggedDatesForRange(range).reversed.toList();
+    for (final date in chronologicalDates) {
+      final dateStr = ZikrFormatters.dateKey(date);
+      final weekday = ZikrFormatters.escapeCsvField(
+        ZikrFormatters.weekdayShortBn(date.weekday),
+      );
+      for (final entry in breakdownForDate(date)) {
+        final title = ZikrFormatters.escapeCsvField(entry.zikr.titleBn);
+        buffer.writeln('$dateStr,$weekday,$title,${entry.count}');
+      }
+    }
+    return buffer.toString().trimRight();
+  }
+
+  Uint8List _encodeCsvBytesWithBom(String csvContent) {
+    final utf8Bytes = utf8.encode(csvContent);
+    return Uint8List.fromList(<int>[0xEF, 0xBB, 0xBF, ...utf8Bytes]);
+  }
+
+  String _csvFilename(ReportRange range) {
+    if (range == ReportRange.thisMonth) {
+      final m = effectiveReportMonth;
+      final ym = '${m.year}-${m.month.toString().padLeft(2, '0')}';
+      return 'zikr_report_$ym.csv';
+    }
+    if (range == ReportRange.allTime) {
+      return 'zikr_report_all_${ZikrFormatters.dateKey(now)}.csv';
+    }
+    return 'zikr_report_${range.name}_${ZikrFormatters.dateKey(now)}.csv';
+  }
+
+  Future<ReportExportResult> shareCsvExport({required ReportRange range}) async {
+    final csv = buildCsvExport(range: range);
+    final filename = _csvFilename(range);
+    final result = await _reportExporter.shareFile(
+      filename: filename,
+      mimeType: 'text/csv',
+      bytes: _encodeCsvBytesWithBom(csv),
+      subject: 'Zikr CSV রিপোর্ট — ${reportPeriodTitle(range)}',
+      text: 'Zikr হিসাব ও রিপোর্ট (${reportPeriodTitle(range)})',
+    );
+    if (!result.success) {
+      showToast(result.message ?? 'CSV শেয়ার করা যায়নি');
+    } else if (!result.sharedViaSheet && result.savedPath != null) {
+      showToast('CSV ফাইল সেভ হয়েছে');
+    }
+    return result;
+  }
+
+  Future<ReportExportResult> saveCsvExport({required ReportRange range}) async {
+    final csv = buildCsvExport(range: range);
+    final filename = _csvFilename(range);
+    final result = await _reportExporter.saveFile(
+      filename: filename,
+      mimeType: 'text/csv',
+      bytes: _encodeCsvBytesWithBom(csv),
+    );
+    if (result.success) {
+      showToast('CSV সেভ হয়েছে: $filename');
+    } else {
+      showToast(result.message ?? 'CSV সেভ করা যায়নি');
+    }
+    return result;
+  }
+
+  String buildSummaryShareText(ReportRange range) {
+    final period = reportPeriodTitle(range);
+    final total = rangeTotal(range);
+    final avg = rangeDailyAverage(range);
+    final breakdown = breakdownForRange(range, includeAll: false).take(3).toList();
+    final buffer = StringBuffer()
+      ..writeln('জিকির সামারি — $period')
+      ..writeln('মোট জিকির: ${fmtInt(total)} বার')
+      ..writeln('দৈনিক গড়: ${fmtAvg(avg)} বার')
+      ..writeln('টানা স্ট্রিক: ${fmtInt(currentStreakDays)} দিন');
+
+    if (range == ReportRange.thisMonth) {
+      final activeDays = monthActiveDaysCount(effectiveReportMonth);
+      final daysCount = ZikrFormatters.daysInMonth(
+        effectiveReportMonth.year,
+        effectiveReportMonth.month,
+      );
+      final best = monthBestDay(effectiveReportMonth);
+      buffer.writeln(
+        'মাসে সক্রিয় দিন: ${fmtInt(activeDays)}/${fmtInt(daysCount)} দিন',
+      );
+      if (best.count > 0) {
+        buffer.writeln('মাসের সেরা দিন: ${fmtInt(best.count)} বার');
+      }
+    } else {
+      buffer.writeln('সেরা দিন: ${fmtInt(bestDayTotal)} বার');
+    }
+
+    if (breakdown.isNotEmpty) {
+      buffer.writeln('');
+      buffer.writeln('শীর্ষ জিকির:');
+      for (var i = 0; i < breakdown.length; i++) {
+        buffer.writeln(
+          '${fmtInt(i + 1)}. ${breakdown[i].zikr.titleBn} — ${fmtInt(breakdown[i].count)} বার',
+        );
+      }
+    }
+    return buffer.toString().trimRight();
+  }
+
+  Future<ReportExportResult> shareSummaryCardImage({
+    required Uint8List pngBytes,
+    required ReportRange range,
+  }) async {
+    final period = reportPeriodTitle(range);
+    final filename = range == ReportRange.thisMonth
+        ? 'zikr_summary_${effectiveReportMonth.year}-${effectiveReportMonth.month.toString().padLeft(2, '0')}.png'
+        : 'zikr_summary_${ZikrFormatters.dateKey(now)}.png';
+    final result = await _reportExporter.shareFile(
+      filename: filename,
+      mimeType: 'image/png',
+      bytes: pngBytes,
+      subject: 'জিকির সামারি — $period',
+      text: buildSummaryShareText(range),
+    );
+    if (!result.success) {
+      showToast(result.message ?? 'কার্ড শেয়ার করা যায়নি');
+    } else if (!result.sharedViaSheet && result.savedPath != null) {
+      showToast('সামারি কার্ড সেভ হয়েছে');
+    }
+    return result;
+  }
+
+  Future<ReportExportResult> saveSummaryCardImage({
+    required Uint8List pngBytes,
+    required ReportRange range,
+  }) async {
+    final filename = range == ReportRange.thisMonth
+        ? 'zikr_summary_${effectiveReportMonth.year}-${effectiveReportMonth.month.toString().padLeft(2, '0')}.png'
+        : 'zikr_summary_${ZikrFormatters.dateKey(now)}.png';
+    final result = await _reportExporter.saveFile(
+      filename: filename,
+      mimeType: 'image/png',
+      bytes: pngBytes,
+    );
+    if (result.success) {
+      showToast('সামারি কার্ড সেভ হয়েছে: $filename');
+    } else {
+      showToast(result.message ?? 'সামারি কার্ড সেভ করা যায়নি');
+    }
+    return result;
+  }
+
+  Future<bool> shareSummaryText(ReportRange range) async {
+    final text = buildSummaryShareText(range);
+    final shared = await _reportExporter.shareText(
+      text: text,
+      subject: 'জিকির সামারি — ${reportPeriodTitle(range)}',
+    );
+    if (!shared) {
+      await Clipboard.setData(ClipboardData(text: text));
+      showToast('সামারি টেক্সট কপি করা হয়েছে');
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -1787,6 +2141,7 @@ class ZikrController extends ChangeNotifier {
     customZikrs.clear();
     customCombos.clear();
     hiddenBuiltinKeys.clear();
+    favoriteZikrKeys.clear();
     alarms = List<ZikrAlarm>.from(kDefaultZikrAlarms);
     activeSnoozePrompt = null;
     zikrOrder = kBuiltinZikrs.map((z) => z.key).toList();
@@ -1794,6 +2149,7 @@ class ZikrController extends ChangeNotifier {
     activeComboKey = null;
     comboStepIndex = 0;
     comboStepProgress = [];
+    _reportMonthAnchor = null;
     showArabic = false;
     showToast('সব ডাটা রিসেট করা হয়েছে');
     final store = _store;
