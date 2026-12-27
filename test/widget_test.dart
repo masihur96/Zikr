@@ -347,9 +347,12 @@ void main() {
       await tester.tap(find.text('লগইন ছাড়াই শুরু করুন'));
       await tester.pumpAndSettle();
 
-      // Main Counter screen in Tasbih mode has Quick Vibration Toggle
+      // Main Counter screen in Tasbih mode has identical Quick Actions + Tap-to-count
       expect(find.text('সুবহানাল্লাহ'), findsOneWidget);
       expect(find.byType(TasbihBeadLane), findsOneWidget);
+      expect(find.text('+ সংখ্যা'), findsOneWidget);
+      expect(find.text('ট্যাপ করুন'), findsOneWidget);
+      expect(find.text('টার্গেট: ৩৩'), findsOneWidget);
       expect(find.byType(VibrationToggleButton), findsOneWidget);
       expect(ctrl.vibrationEnabled, isTrue);
 
@@ -357,17 +360,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(ctrl.vibrationEnabled, isFalse);
 
+      // Tapping the count label area in Tasbih mode increments +1
+      await tester.tap(find.text('ট্যাপ করুন'));
+      await tester.pumpAndSettle();
+      expect(ctrl.currentCount, 1);
+
       // Quick +10 button updates count in Bengali numerals
       await tester.tap(find.text('+১০'));
       await tester.pumpAndSettle();
-      expect(ctrl.currentCount, 10);
+      expect(ctrl.currentCount, 11);
       expect(find.text('+১০ যোগ হয়েছে'), findsOneWidget);
 
       // Tap bead lane increments by +1
       await tester.tap(find.byType(TasbihBeadLane));
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      expect(ctrl.currentCount, 11);
+      expect(ctrl.currentCount, 12);
 
       // Toggle Arabic via card chevron -> auto-hides on Space key
       await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded).last);
@@ -376,13 +384,16 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.pumpAndSettle();
-      expect(ctrl.currentCount, 12);
+      expect(ctrl.currentCount, 13);
       expect(ctrl.showArabic, isFalse);
 
-      // Switch to Focus mode: toggle vibration back ON and return
+      // Switch to Focus mode (Tasbih): tapping left area counts +1, toggle vibration back ON, return
       await tester.tap(find.text('ফোকাস'));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+      await tester.tap(find.text('/ ৩৩'));
+      await tester.pumpAndSettle();
+      expect(ctrl.currentCount, 14);
       await tester.tap(find.byType(VibrationToggleButton).last);
       await tester.pumpAndSettle();
       expect(ctrl.vibrationEnabled, isTrue);
@@ -413,17 +424,20 @@ void main() {
       await tester.tap(find.text('কালো'));
       await tester.pumpAndSettle();
 
-      // Close settings and go back to Counter tab
+      // Close settings and go back to Counter tab -> identical Quick Actions & labels in Circle mode
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
       await tester.tap(find.text('কাউন্টার'));
       await tester.pumpAndSettle();
 
       expect(find.byType(TapCircleCounter), findsOneWidget);
+      expect(find.text('+ সংখ্যা'), findsOneWidget);
+      expect(find.text('ট্যাপ করুন'), findsOneWidget);
+      expect(find.text('টার্গেট: 33'), findsOneWidget);
       expect(find.byType(VibrationToggleButton), findsOneWidget);
       expect(ctrl.isDarkMode, isTrue);
       expect(ctrl.useBengaliDigits, isFalse);
-      expect(find.text('12'), findsWidgets);
+      expect(find.text('14'), findsWidgets);
     });
   });
 }

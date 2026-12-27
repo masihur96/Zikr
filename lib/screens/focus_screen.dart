@@ -20,9 +20,11 @@ class FocusScreen extends StatefulWidget {
 }
 
 class _FocusScreenState extends State<FocusScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _bumpCtrl;
+  late final AnimationController _pulseCtrl;
   int _lastObservedCount = -1;
+  int _lastPulseRev = 0;
 
   @override
   void initState() {
@@ -31,7 +33,12 @@ class _FocusScreenState extends State<FocusScreen>
       vsync: this,
       duration: const Duration(milliseconds: 140),
     );
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
     _lastObservedCount = widget.controller.currentCount;
+    _lastPulseRev = widget.controller.targetPulseRevision;
     widget.controller.addListener(_onControllerChange);
   }
 
@@ -41,12 +48,18 @@ class _FocusScreenState extends State<FocusScreen>
       _lastObservedCount = next;
       if (mounted) _bumpCtrl.forward(from: 0);
     }
+    final nextPulse = widget.controller.targetPulseRevision;
+    if (nextPulse != _lastPulseRev) {
+      _lastPulseRev = nextPulse;
+      if (mounted) _pulseCtrl.forward(from: 0);
+    }
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChange);
     _bumpCtrl.dispose();
+    _pulseCtrl.dispose();
     super.dispose();
   }
 
@@ -143,67 +156,103 @@ class _FocusScreenState extends State<FocusScreen>
                             count: count,
                             formattedCount: ctrl.fmtInt(count),
                             progress: _circleProgress(),
+                            subtitle: combo == null
+                                ? ''
+                                : (ctrl.isComboCompleted
+                                    ? 'সেট সম্পন্ন!'
+                                    : 'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}'),
                             targetLabel: '/ ${ctrl.fmtInt(target)}',
                             targetPulseRevision: ctrl.targetPulseRevision,
                             onTap: () => ctrl.applyDelta(1),
                           ),
                         ),
                       )
-                    : Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  AnimatedBuilder(
-                                    animation: _bumpCtrl,
-                                    builder: (context, child) {
-                                      final s = 1.0 +
-                                          0.06 *
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: Semantics(
+                              button: true,
+                              label: 'ট্যাপ করে গুনুন',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => ctrl.applyDelta(1),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 20),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      AnimatedBuilder(
+                                        animation: Listenable.merge(
+                                            [_bumpCtrl, _pulseCtrl]),
+                                        builder: (context, child) {
+                                          final bump = 0.06 *
                                               math.sin(
-                                                _bumpCtrl.value * math.pi,
-                                              );
-                                      return Transform.scale(
-                                        scale: s,
-                                        alignment: Alignment.centerLeft,
-                                        child: child,
-                                      );
-                                    },
-                                    child: Text(
-                                      ctrl.fmtInt(count),
-                                      style: TextStyle(
-                                        fontSize: 84,
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.0,
-                                        color: colors.text,
+                                                  _bumpCtrl.value * math.pi);
+                                          final pulse = 0.045 *
+                                              math.sin(
+                                                  _pulseCtrl.value * math.pi);
+                                          return Transform.scale(
+                                            scale: 1.0 + bump + pulse,
+                                            alignment: Alignment.centerLeft,
+                                            child: child,
+                                          );
+                                        },
+                                        child: Text(
+                                          ctrl.fmtInt(count),
+                                          style: TextStyle(
+                                            fontSize: 84,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.0,
+                                            color: colors.text,
+                                          ),
+                                        ),
                                       ),
-                                    ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        '/ ${ctrl.fmtInt(target)}',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w600,
+                                          color: colors.textMuted,
+                                        ),
+                                      ),
+                                      if (combo != null) ...[
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          ctrl.isComboCompleted
+                                              ? 'সেট সম্পন্ন!'
+                                              : 'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}',
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: colors.textSubtle,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    '/ ${ctrl.fmtInt(target)}',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w600,
-                                      color: colors.textMuted,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
-                            TasbihBeadLane(
-                              isFocus: true,
-                              count: count,
-                              target: target,
-                              slideDir: ctrl.tasbihSlideDir,
-                              onCountIncrement: () => ctrl.applyDelta(1),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 20),
+                            child: Center(
+                              child: TasbihBeadLane(
+                                isFocus: true,
+                                count: count,
+                                target: target,
+                                slideDir: ctrl.tasbihSlideDir,
+                                contextKey:
+                                    '${ctrl.activeComboKey ?? ''}:${ctrl.currentZikr.key}:${ctrl.comboStepIndex}',
+                                onCountIncrement: () => ctrl.applyDelta(1),
+                              ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
               ),
             ],

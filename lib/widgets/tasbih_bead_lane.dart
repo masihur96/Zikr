@@ -55,6 +55,7 @@ class TasbihBeadLane extends StatefulWidget {
     required this.target,
     required this.slideDir,
     required this.onCountIncrement,
+    this.contextKey,
     this.isFocus = false,
     this.width,
     this.height,
@@ -64,6 +65,7 @@ class TasbihBeadLane extends StatefulWidget {
   final int target;
   final TasbihSlideDir slideDir;
   final VoidCallback onCountIncrement;
+  final Object? contextKey;
   final bool isFocus;
   final double? width;
   final double? height;
@@ -103,6 +105,21 @@ class _TasbihBeadLaneState extends State<TasbihBeadLane>
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
+  }
+
+  @override
+  void didUpdateWidget(covariant TasbihBeadLane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_phase == _AnimPhase.idle &&
+        widget.contextKey == oldWidget.contextKey &&
+        widget.count > oldWidget.count) {
+      _phase = _AnimPhase.feed;
+      _dragProgress = 0;
+      _pressSquash = 0;
+      _animElapsedMs = 0;
+      _animDurationMs = 175.0;
+      _ensureTicker();
+    }
   }
 
   @override
@@ -152,13 +169,13 @@ class _TasbihBeadLaneState extends State<TasbihBeadLane>
   }
 
   void _commitAndStartFeed() {
-    widget.onCountIncrement();
     _phase = _AnimPhase.feed;
     _dragProgress = 0;
     _pressSquash = 0;
     _animElapsedMs = 0;
     _animDurationMs = 175.0;
     _ensureTicker();
+    widget.onCountIncrement();
   }
 
   void _startDropThenFeed(double fromDrag) {

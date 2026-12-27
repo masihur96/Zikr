@@ -23,9 +23,11 @@ class CounterView extends StatefulWidget {
 }
 
 class _CounterViewState extends State<CounterView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _bumpCtrl;
+  late final AnimationController _pulseCtrl;
   int _lastObservedCount = -1;
+  int _lastPulseRev = 0;
 
   @override
   void initState() {
@@ -34,7 +36,12 @@ class _CounterViewState extends State<CounterView>
       vsync: this,
       duration: const Duration(milliseconds: 140),
     );
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
     _lastObservedCount = widget.controller.currentCount;
+    _lastPulseRev = widget.controller.targetPulseRevision;
     widget.controller.addListener(_onControllerChange);
   }
 
@@ -44,12 +51,18 @@ class _CounterViewState extends State<CounterView>
       _lastObservedCount = next;
       if (mounted) _bumpCtrl.forward(from: 0);
     }
+    final nextPulse = widget.controller.targetPulseRevision;
+    if (nextPulse != _lastPulseRev) {
+      _lastPulseRev = nextPulse;
+      if (mounted) _pulseCtrl.forward(from: 0);
+    }
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChange);
     _bumpCtrl.dispose();
+    _pulseCtrl.dispose();
     super.dispose();
   }
 
@@ -98,6 +111,10 @@ class _CounterViewState extends State<CounterView>
           ),
           const SizedBox(height: 16),
 
+          // Shared Quick Actions across both Tasbih and Tap Circle modes
+          _buildQuickActionsRow(context, ctrl),
+          const SizedBox(height: 16),
+
           // Counter Stage: Tasbih Bead vs Tap Circle
           if (ctrl.counterStyle == CounterStyle.tasbih)
             _buildTasbihStage(context, colors, ctrl, combo, count, target)
@@ -113,6 +130,47 @@ class _CounterViewState extends State<CounterView>
     );
   }
 
+  Widget _buildQuickActionsRow(BuildContext context, ZikrController ctrl) {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _QuickPillButton(
+          label: ctrl.fmtDigits('-1'),
+          tooltip: 'এক কমান',
+          onTap: () => ctrl.applyDelta(-1, showFeedbackToast: true),
+        ),
+        _QuickPillButton(
+          label: ctrl.fmtDigits('+10'),
+          onTap: () => ctrl.applyDelta(10, showFeedbackToast: true),
+        ),
+        _QuickPillButton(
+          label: ctrl.fmtDigits('+33'),
+          onTap: () => ctrl.applyDelta(33, showFeedbackToast: true),
+        ),
+        _QuickPillButton(
+          label: '+ সংখ্যা',
+          onTap: () => showBulkAddSheet(context, ctrl),
+        ),
+        VibrationToggleButton(controller: ctrl),
+      ],
+    );
+  }
+
+  String _stepSubtitle(ZikrController ctrl, ZikrCombo? combo, int count, int target) {
+    if (combo == null) return 'ট্যাপ করুন';
+    if (ctrl.isComboCompleted) return 'সেট সম্পন্ন!';
+    final stepRem = math.max(0, target - count);
+    return 'ধাপ ${ctrl.fmtInt(ctrl.comboStepIndex + 1)}/${ctrl.fmtInt(combo.steps.length)} · বাকি ${ctrl.fmtInt(stepRem)}';
+  }
+
+  String _targetSummaryLabel(ZikrController ctrl, ZikrCombo? combo, int target) {
+    if (combo == null) return 'টার্গেট: ${ctrl.fmtInt(target)}';
+    return 'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}';
+  }
+
   Widget _buildTasbihStage(
     BuildContext context,
     ZikrColors colors,
@@ -121,8 +179,10 @@ class _CounterViewState extends State<CounterView>
     int count,
     int target,
   ) {
-    final stepRem = math.max(0, target - count);
-    final isComboDone = combo != null && ctrl.isComboCompleted;
+    final stepSubtitle = _stepSubtitle(ctrl, combo, count, target);
+    final targetLabel = _targetSummaryLabel(ctrl, combo, target);
+    final contextKey =
+        '${ctrl.activeComboKey ?? ''}:${ctrl.currentZikr.key}:${ctrl.comboStepIndex}';
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -130,71 +190,55 @@ class _CounterViewState extends State<CounterView>
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AnimatedBuilder(
-                  animation: _bumpCtrl,
-                  builder: (context, child) {
-                    final scale =
-                        1.0 + 0.07 * math.sin(_bumpCtrl.value * math.pi);
-                    return Transform.scale(
-                      scale: scale,
-                      alignment: Alignment.centerLeft,
-                      child: child,
-                    );
-                  },
-                  child: Text(
-                    ctrl.fmtInt(count),
-                    style: TextStyle(
-                      fontSize: 64,
-                      fontWeight: FontWeight.w700,
-                      height: 1.0,
-                      color: colors.text,
-                    ),
+            child: Semantics(
+              button: true,
+              label: 'ট্যাপ করে গুনুন',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => ctrl.applyDelta(1),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AnimatedBuilder(
+                        animation: Listenable.merge([_bumpCtrl, _pulseCtrl]),
+                        builder: (context, child) {
+                          final bump =
+                              0.07 * math.sin(_bumpCtrl.value * math.pi);
+                          final pulse =
+                              0.05 * math.sin(_pulseCtrl.value * math.pi);
+                          return Transform.scale(
+                            scale: 1.0 + bump + pulse,
+                            alignment: Alignment.centerLeft,
+                            child: child,
+                          );
+                        },
+                        child: Text(
+                          ctrl.fmtInt(count),
+                          style: TextStyle(
+                            fontSize: 64,
+                            fontWeight: FontWeight.w700,
+                            height: 1.0,
+                            color: colors.text,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        stepSubtitle,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _TargetPill(text: targetLabel),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                if (combo == null)
-                  _TargetPill(text: 'টার্গেট: ${ctrl.fmtInt(target)}')
-                else ...[
-                  _TargetPill(
-                    text: isComboDone
-                        ? 'সেট সম্পন্ন!'
-                        : 'ধাপ ${ctrl.fmtInt(ctrl.comboStepIndex + 1)} / ${ctrl.fmtInt(combo.steps.length)} · বাকি ${ctrl.fmtInt(stepRem)}',
-                  ),
-                  const SizedBox(height: 6),
-                  _TargetPill(
-                    text:
-                        'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}',
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _QuickPillButton(
-                      label: ctrl.fmtDigits('-1'),
-                      tooltip: 'এক কমান',
-                      onTap: () =>
-                          ctrl.applyDelta(-1, showFeedbackToast: true),
-                    ),
-                    _QuickPillButton(
-                      label: ctrl.fmtDigits('+10'),
-                      onTap: () =>
-                          ctrl.applyDelta(10, showFeedbackToast: true),
-                    ),
-                    _QuickPillButton(
-                      label: ctrl.fmtDigits('+33'),
-                      onTap: () =>
-                          ctrl.applyDelta(33, showFeedbackToast: true),
-                    ),
-                    VibrationToggleButton(controller: ctrl),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -202,6 +246,7 @@ class _CounterViewState extends State<CounterView>
             count: count,
             target: target,
             slideDir: ctrl.tasbihSlideDir,
+            contextKey: contextKey,
             onCountIncrement: () => ctrl.applyDelta(1),
           ),
         ],
@@ -217,52 +262,20 @@ class _CounterViewState extends State<CounterView>
     int count,
     int target,
   ) {
-    final targetLabel = combo != null
-        ? 'সেট: ${ctrl.fmtInt(ctrl.comboCompletedCount)}/${ctrl.fmtInt(ctrl.comboTotalTarget)}'
-        : 'টার্গেট: ${ctrl.fmtInt(target)}';
-    final subtitle = combo != null
-        ? (ctrl.isComboCompleted ? 'সেট সম্পন্ন!' : ctrl.currentZikr.titleBn)
-        : 'ট্যাপ করুন';
+    final targetLabel = _targetSummaryLabel(ctrl, combo, target);
+    final subtitle = _stepSubtitle(ctrl, combo, count, target);
 
-    return Column(
-      children: [
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _QuickPillButton(
-              label: ctrl.fmtDigits('-1'),
-              tooltip: 'এক কমান',
-              onTap: () => ctrl.applyDelta(-1, showFeedbackToast: true),
-            ),
-            _QuickPillButton(
-              label: ctrl.fmtDigits('+10'),
-              onTap: () => ctrl.applyDelta(10, showFeedbackToast: true),
-            ),
-            _QuickPillButton(
-              label: ctrl.fmtDigits('+33'),
-              onTap: () => ctrl.applyDelta(33, showFeedbackToast: true),
-            ),
-            _QuickPillButton(
-              label: '+ সংখ্যা',
-              onTap: () => showBulkAddSheet(context, ctrl),
-            ),
-            VibrationToggleButton(controller: ctrl),
-          ],
-        ),
-        const SizedBox(height: 18),
-        TapCircleCounter(
-          count: count,
-          formattedCount: ctrl.fmtInt(count),
-          progress: _circleProgress(),
-          subtitle: subtitle,
-          targetLabel: targetLabel,
-          targetPulseRevision: ctrl.targetPulseRevision,
-          onTap: () => ctrl.applyDelta(1),
-        ),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: TapCircleCounter(
+        count: count,
+        formattedCount: ctrl.fmtInt(count),
+        progress: _circleProgress(),
+        subtitle: subtitle,
+        targetLabel: targetLabel,
+        targetPulseRevision: ctrl.targetPulseRevision,
+        onTap: () => ctrl.applyDelta(1),
+      ),
     );
   }
 

@@ -135,6 +135,19 @@ class _TapCircleCounterState extends State<TapCircleCounter>
                                     color: colors.textMuted,
                                   ),
                                 ),
+                                if (widget.subtitle.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    widget.subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.textSubtle,
+                                    ),
+                                  ),
+                                ],
                               ] else ...[
                                 const SizedBox(height: 2),
                                 Text(
